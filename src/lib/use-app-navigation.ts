@@ -76,16 +76,16 @@ export function useAppNavigation() {
     window.addEventListener('popstate', pop);
     return () => window.removeEventListener('popstate', pop);
   }, []);
-  const commit = useCallback((next: NavigationState) => {
+  const commit = useCallback((next: NavigationState, jump = false) => {
     if (JSON.stringify(next) === JSON.stringify(current.current)) return;
     const ancestors = navigationPath(current.current);
     const nextPath = navigationPath(next);
     if (
-      nextPath.length === ancestors.length &&
+      !jump && nextPath.length === ancestors.length &&
       JSON.stringify(nextPath.slice(0, -1)) === JSON.stringify(ancestors.slice(0, -1))
     ) {
       window.history.replaceState(
-        { foodmapNavigation: 1, depth: nextPath.length - 1 },
+        { foodmapNavigation: 1, depth: nextPath.length - 1, jump: window.history.state?.jump },
         '',
         navigationUrl(next, new URL(window.location.href)),
       );
@@ -97,13 +97,13 @@ export function useAppNavigation() {
     if (
       index >= 0 &&
       index < ancestors.length - 1 &&
-      window.history.state?.foodmapNavigation === 1
+      window.history.state?.foodmapNavigation === 1 && !window.history.state.jump && !jump
     ) {
       window.history.go(index - ancestors.length + 1);
       return;
     }
     window.history.pushState(
-      { foodmapNavigation: 1, depth: navigationPath(next).length - 1 },
+      { foodmapNavigation: 1, depth: navigationPath(next).length - 1, jump: jump || window.history.state?.jump },
       '',
       navigationUrl(next, new URL(window.location.href)),
     );
@@ -116,6 +116,11 @@ export function useAppNavigation() {
       (view: View) => commit({ view, stallId: null, showInfo: false }),
       [commit],
     ),
+    openStall: useCallback((venueId: string, floorId: string, stallId: string) => {
+      const standalone = [SOUTH_GATE_CART_VENUE_ID, YIFU_KIOSK_VENUE_ID, NINAN_HUT_VENUE_ID].includes(venueId);
+      const view: View = standalone ? { level: 'building', venueId } : { level: 'floor', venueId, floorId };
+      commit({ view, stallId, showInfo: false }, true);
+    }, [commit]),
     setStallId: useCallback(
       (stallId: string | null) => commit({ ...current.current, stallId }),
       [commit],

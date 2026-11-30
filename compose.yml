@@ -35,11 +35,22 @@ services:
       PGPASSWORD: ${API_DATABASE_PASSWORD}
       PORT: 8787
       CORS_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-http://localhost:8080}
+      FOODMAP_AUTH_MODE: ${FOODMAP_AUTH_MODE:-disabled}
+      FOODMAP_ENV: ${FOODMAP_ENV:-}
+      FOODMAP_ENABLE_WRITES: ${FOODMAP_ENABLE_WRITES:-0}
+      FOODMAP_SESSION_KEY: ${FOODMAP_SESSION_KEY:-}
+      FOODMAP_CAS_LOGIN_URL: ${FOODMAP_CAS_LOGIN_URL:-}
+      FOODMAP_CAS_VALIDATE_URL: ${FOODMAP_CAS_VALIDATE_URL:-}
+      FOODMAP_UPLOAD_DIR: /var/lib/foodmap/uploads
+      FOODMAP_TRUST_WEB_PROXY: '1'
     depends_on:
       migrate: { condition: service_completed_successfully }
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
+    volumes:
+      - uploads:/var/lib/foodmap/uploads
   web:
     build: { context: ., target: web }
     ports: ['127.0.0.1:8080:80']
@@ -60,3 +71,4 @@ services:
       migrate: { condition: service_completed_successfully }
 volumes:
   database:
+  uploads:

@@ -31,7 +31,7 @@ try {
     const floor = floorsById.get(s.floorId);
     if (!floor) throw new Error(`Stall ${s.id} references missing floor ${s.floorId}`);
     await c.query(
-      'INSERT INTO app.stalls(id,floor_id,name,category,x,z,rotation_y,width,depth,layout_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',
+      'INSERT INTO app.stalls(id,floor_id,name,category,x,z,rotation_y,width,depth,layout_version,breakfast,service_areas) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',
       [
         s.id,
         s.floorId,
@@ -43,6 +43,8 @@ try {
         s.position.width,
         s.position.depth,
         floor.layoutVersion,
+        s.breakfast ?? null,
+        s.serviceAreas ? JSON.stringify(s.serviceAreas) : null,
       ],
     );
     for (const d of s.dishes)

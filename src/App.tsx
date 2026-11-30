@@ -26,6 +26,11 @@ import { eighthDumplingKiosk } from './data/eighth-canteen';
 import { tenthDumplingKiosk } from './data/tenth-canteen';
 import { eleventhDumplingKiosk } from './data/eleventh-canteen';
 import type { Catalog, MapTheme, View } from './domain';
+import { AccountPanel, useAccount } from './components/community/AccountPanel';
+import { StallCommunity } from './components/community/StallCommunity';
+import { WindowEditor, WindowProfile } from './components/community/WindowProfile';
+import { communityAvailable } from './services/community';
+import './community.css';
 
 // 校园地图是二维页面；进入建筑时才下载 Three.js 和三维场景。
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
@@ -34,12 +39,18 @@ export default function App() {
   const [interfaceTheme, setInterfaceTheme] = useInterfaceTheme();
   const [data, setData] = useState<Catalog | null>(null),
     [error, setError] = useState('');
+  const { account, error: sessionError, reload: reloadAccount } = useAccount();
+  const [favoriteEpoch, setFavoriteEpoch] = useState(0);
+  const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
+  const [catalogEpoch, setCatalogEpoch] = useState(0);
+  const refreshCatalog = () => setCatalogEpoch((n) => n + 1);
   const {
     view,
     stallId,
     showInfo,
     setStallId,
     setShowInfo,
+    openStall,
     navigate: changeView,
   } = useAppNavigation();
   const modelVenueId = view.level === 'campus' ? undefined : view.venueId;
@@ -149,7 +160,8 @@ export default function App() {
       if (
         !showInfo &&
         event.key === '/' &&
-        !(event.target instanceof HTMLInputElement) &&
+        !(event.target instanceof HTMLElement &&
+          event.target.closest('input, textarea, select, [contenteditable], dialog')) &&
         search.current
       ) {
         event.preventDefault();
@@ -199,11 +211,18 @@ export default function App() {
     const controller = new AbortController();
     catalogRepository
       .load(controller.signal)
-      .then(setData)
+      .then((result) => { setData(result); setError(''); })
       .catch((e) => {
         if (e.name !== 'AbortError') setError(e.message);
       });
     return () => controller.abort();
+  }, [catalogEpoch]);
+  useEffect(() => {
+    if (!communityAvailable()) return;
+    const reload = () => { if (document.visibilityState === 'visible') setCatalogEpoch((n) => n + 1); };
+    const interval = window.setInterval(reload, 30_000);
+    document.addEventListener('visibilitychange', reload);
+    return () => { window.clearInterval(interval); document.removeEventListener('visibilitychange', reload); };
   }, []);
   const pick = useCallback(
     (kind: string, id: string) => {
@@ -347,6 +366,9 @@ export default function App() {
           <UiIcon name="pin" size={17} />
           <span>南大仙林校区</span>
         </div>
+        <AccountPanel account={account} sessionError={sessionError} reloadAccount={reloadAccount}
+          favoriteEpoch={favoriteEpoch} reloadFavorites={refreshFavorites} onPublished={refreshCatalog}
+          openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }} />
       </header>
       <main className="workspace">
         <FloatingSidebar campus={view.level === 'campus'}>
@@ -520,7 +542,7 @@ export default function App() {
                       onClick={() => setStallId(ninanHutStall.id)}
                     >
                       <span className="stall-number"><UiIcon name="cart" size={18} /></span>
-                      <span className="stall-copy"><strong>打开小屋详情看板</strong></span>
+                      <span className="stall-copy"><strong>{data?.stalls.find((row) => row.id === ninanHutStall.id && row.profile)?.name ?? '打开小屋详情看板'}</strong></span>
                       <UiIcon name="chevron-right" size={16} />
                     </button>
                   </div>
@@ -544,7 +566,7 @@ export default function App() {
                       onClick={() => setStallId(southGateCartStall.id)}
                     >
                       <span className="stall-number"><UiIcon name="cart" size={18} /></span>
-                      <span className="stall-copy"><strong>查看餐车窗口</strong></span>
+                      <span className="stall-copy"><strong>{data?.stalls.find((row) => row.id === southGateCartStall.id && row.profile)?.name ?? '查看餐车窗口'}</strong></span>
                       <UiIcon name="chevron-right" size={16} />
                     </button>
                     <p>点击餐车查看详情 · 单击右键进入旋转模式</p>
@@ -562,7 +584,7 @@ export default function App() {
                       onClick={() => setStallId(yifuKioskStall.id)}
                     >
                       <span className="stall-number"><UiIcon name="cart" size={18} /></span>
-                      <span className="stall-copy"><strong>查看售卖点窗口</strong></span>
+                      <span className="stall-copy"><strong>{data?.stalls.find((row) => row.id === yifuKioskStall.id && row.profile)?.name ?? '查看售卖点窗口'}</strong></span>
                       <UiIcon name="chevron-right" size={16} />
                     </button>
                     <p>点击售卖点查看详情 · 上方切换俯视图与 3D</p>
@@ -613,7 +635,7 @@ export default function App() {
                                 onClick={() => setStallId(s.id)}
                               >
                                 <span className="stall-number">
-                                  {indoorCanteen?.style === 'fourth' ? (
+                                  {s.profile ? (s.profile.number ?? '待补充') : indoorCanteen?.style === 'fourth' ? (
                                     <UiIcon name="pin" size={19} />
                                   ) : s.id === eighthDumplingKiosk.id ||
                                   s.id === eleventhDumplingKiosk.id || s.id === tenthDumplingKiosk.id ? (
@@ -774,7 +796,9 @@ export default function App() {
                   <UiIcon name="close" size={19} />
                 </button>
               </div>
-              <h2>{hasOfferings ? stall.name : stallFace?.name || stall.name}</h2>
+              <h2>{stall.profile || hasOfferings ? stall.name : stallFace?.name || stall.name}</h2>
+              {stall.profile ? <WindowProfile key={stall.id} stall={stall} /> : <>
+              {communityAvailable() && <small>{isModeledFloor || isSingleWindowVenue ? '初始采集资料 · 待核实' : '示例资料'}</small>}
               {isNinanHut && <NinanHutDetails meal={ninanMeal} onMealChange={changeNinanMeal} />}
               {isSouthCart && (
                 <>
@@ -852,10 +876,6 @@ export default function App() {
                   <p className="detail-location">
                     {venue?.name} · {floor?.name}
                   </p>
-                  <div className="detail-rating">
-                    <UiIcon name="star" size={19} /> <strong>暂无评分</strong>
-                    <span>尚未开放评价</span>
-                  </div>
                   <h3>
                     菜单预览 <small>演示数据</small>
                   </h3>
@@ -868,15 +888,12 @@ export default function App() {
                       <b>{d.price === null ? '待核实' : `¥${d.price}`}</b>
                     </div>
                   ))}
-                  <div className="review-placeholder">
-                    <strong>第一条真实评价，留给你。</strong>
-                    <p>评论、评分和照片上传将在账号与审核功能完成后开放。</p>
-                  </div>
-                  <div className="read-only">
-                    <UiIcon name="info" size={13} /> 当前为探索演示，暂未开放评价
-                  </div>
                 </>
               )}
+              </>}
+              {stall.profile && stall.breakfast && <p>供应早餐</p>}
+              {account.user?.role === 'admin' && account.writes && <WindowEditor key={stall.id} id={stall.id} onPublished={refreshCatalog} />}
+              {communityAvailable() && <StallCommunity key={stall.id} stallId={stall.id} account={account} onFavorite={refreshFavorites} />}
             </aside>
             </DraggableDetailPanel>
           )}

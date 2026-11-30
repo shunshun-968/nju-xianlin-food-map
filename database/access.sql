@@ -5,5 +5,33 @@ END $$;
 GRANT USAGE ON SCHEMA app TO foodmap_reader;
 GRANT SELECT ON app.venues,app.floors,app.stalls,app.dishes,app.settings TO foodmap_reader;
 DO $$ BEGIN
+  IF to_regclass('app.stall_profiles') IS NOT NULL THEN
+    GRANT SELECT ON app.stall_profiles TO foodmap_reader;
+  END IF;
+  IF to_regclass('app.web_sessions') IS NOT NULL THEN
+    IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_interaction') THEN
+      CREATE ROLE foodmap_interaction NOLOGIN;
+    END IF;
+    GRANT USAGE ON SCHEMA app TO foodmap_interaction;
+    GRANT SELECT ON app.settings,app.venues,app.floors,app.stalls,app.stall_profiles,app.dishes TO foodmap_interaction;
+    GRANT UPDATE(active) ON app.stalls TO foodmap_interaction;
+    GRANT INSERT,UPDATE ON app.stall_profiles TO foodmap_interaction;
+    GRANT INSERT,UPDATE,DELETE ON app.dishes TO foodmap_interaction;
+    GRANT SELECT(id,display_name),UPDATE(display_name) ON app.users TO foodmap_interaction;
+    GRANT SELECT,INSERT,UPDATE,DELETE ON app.comments,app.media,app.stall_likes,app.stall_favorites,app.upload_usage TO foodmap_interaction;
+    GRANT SELECT,INSERT,UPDATE(status) ON app.reports TO foodmap_interaction;
+    GRANT INSERT ON app.audit_log TO foodmap_interaction;
+    GRANT USAGE ON SEQUENCE app.audit_log_id_seq TO foodmap_interaction;
+    REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM PUBLIC;
+    GRANT EXECUTE ON FUNCTION app.current_actor(),app.current_admin() TO foodmap_reader,foodmap_interaction;
+    GRANT EXECUTE ON FUNCTION app.current_staff(),app.public_nickname(uuid),app.like_count(text),
+      app.start_web_session(text,text,text,timestamptz),app.read_web_session(text),app.end_web_session(text)
+      TO foodmap_interaction;
+    IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN
+      GRANT foodmap_interaction TO foodmap_api;
+    END IF;
+  END IF;
+END $$;
+DO $$ BEGIN
   IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN GRANT foodmap_reader TO foodmap_api; END IF;
 END $$;

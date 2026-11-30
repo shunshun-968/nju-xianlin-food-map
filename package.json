@@ -12,7 +12,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "format": "prettier --write src server scripts tests docs *.json *.ts *.md *.yml .github",
     "test": "tsx --test tests/*.test.ts",
-    "test:db": "node --test tests/database.integration.mjs",
+    "test:db": "node --test --test-concurrency=1 tests/database.integration.mjs tests/community.integration.mjs",
     "db:seed": "node --env-file-if-exists=.env --import tsx scripts/seed.ts",
     "data:export": "tsx scripts/export-catalog.ts",
     "api": "node --env-file-if-exists=.env server/index.mjs",
@@ -39,9 +39,11 @@
     "osm:validate-campus": "python scripts/osm/validate-campus.py"
   },
   "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
     "pg": "^8.16.3",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
+    "sharp": "^0.34.5",
     "three": "^0.180.0"
   },
   "devDependencies": {

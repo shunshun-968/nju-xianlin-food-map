@@ -1,0 +1,130 @@
+.header-account {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.account-entry {
+  max-width: 10rem;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--purple-soft, #efe8f3);
+  color: var(--purple-dark, #5b3d70);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.foodmap-dialog {
+  width: min(94vw, 570px);
+  max-height: 85dvh;
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--line, #e5e0e7);
+  border-radius: 16px;
+  background: var(--paper, #fffefb);
+  color: var(--ink, #302b34);
+  overflow: auto;
+}
+.foodmap-dialog::backdrop {
+  background: #271c3580;
+}
+.dialog-heading {
+  justify-content: space-between;
+}
+.dialog-heading h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.stall-community,
+.window-editor {
+  margin-top: 14px;
+  border-top: 1px solid var(--line, #e5e0e7);
+  padding-top: 12px;
+}
+.community-buttons,
+.community-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.community-buttons {
+  margin: 6px 0;
+}
+:is(.stall-community, .foodmap-dialog, .window-editor) button {
+  padding: 5px 9px;
+  border: 1px solid var(--line, #e5e0e7);
+  border-radius: 7px;
+  background: var(--paper, #fffefb);
+  color: inherit;
+  font: inherit;
+}
+:is(.stall-community, .foodmap-dialog) button[aria-pressed='true'] {
+  background: var(--purple-soft, #efe8f3);
+}
+.community-feed {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0;
+}
+.community-item {
+  min-width: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line, #e5e0e7);
+  overflow-wrap: anywhere;
+}
+.community-item small {
+  display: block;
+}
+.community-item p {
+  white-space: pre-wrap;
+}
+.window-profile img,
+.community-item img {
+  display: block;
+  max-width: min(100%, 245px);
+  max-height: 180px;
+  object-fit: contain;
+}
+:is(.stall-community, .foodmap-dialog, .window-editor)
+  :is(textarea, input:not([type='checkbox']), select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px;
+  border: 1px solid var(--line, #e5e0e7);
+  border-radius: 6px;
+  color: inherit;
+  background: var(--paper, #fffefb);
+  font: inherit;
+}
+:is(.stall-community, .window-editor, .community-actions) label {
+  display: block;
+  margin: 5px 0;
+}
+.community-actions form {
+  width: 100%;
+}
+.window-editor fieldset {
+  margin: 6px 0;
+  padding: 6px;
+  border-color: var(--line, #e5e0e7);
+}
+@media (max-width: 700px) {
+  .app.floating-shell #floating-header.header {
+    grid-template-columns: minmax(0, 1fr) 112px 22px auto minmax(44px, auto);
+  }
+  .header-account {
+    grid-column: 5;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .account-entry {
+    max-width: 58px;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+  .app.floating-shell #floating-header .header-location span {
+    display: none;
+  }
+}

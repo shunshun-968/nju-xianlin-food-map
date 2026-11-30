@@ -1,0 +1,16 @@
+services:
+  db:
+    image: foodmap-offline/postgres:${FOODMAP_DB_RELEASE:-${FOODMAP_RELEASE:?Set FOODMAP_RELEASE}}
+    pull_policy: never
+  migrate:
+    build: !reset null
+    image: foodmap-offline/api:${FOODMAP_API_RELEASE:-${FOODMAP_RELEASE:?Set FOODMAP_RELEASE}}
+    pull_policy: never
+  api:
+    build: !reset null
+    image: foodmap-offline/api:${FOODMAP_API_RELEASE:-${FOODMAP_RELEASE:?Set FOODMAP_RELEASE}}
+    pull_policy: never
+  web:
+    build: !reset null
+    image: foodmap-offline/web:${FOODMAP_WEB_RELEASE:-${FOODMAP_RELEASE:?Set FOODMAP_RELEASE}}
+    pull_policy: never

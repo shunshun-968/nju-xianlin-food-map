@@ -1,4 +1,7 @@
-FROM node:22-alpine AS build
+ARG NODE_BASE=node:22-alpine
+ARG NGINX_BASE=nginx:1.28-alpine
+
+FROM ${NODE_BASE} AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -10,18 +13,19 @@ ARG VITE_MEDIA_BASE_URL=/media
 ENV VITE_BASE_PATH=$VITE_BASE_PATH VITE_DATA_SOURCE=$VITE_DATA_SOURCE VITE_API_URL=$VITE_API_URL VITE_MEDIA_BASE_URL=$VITE_MEDIA_BASE_URL
 RUN npm run build && node scripts/precompress.mjs dist
 
-FROM node:22-alpine AS api
+FROM ${NODE_BASE} AS api
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY server ./server
 COPY scripts ./scripts
 COPY database ./database
+RUN mkdir -p /var/lib/foodmap/uploads && chown node:node /var/lib/foodmap/uploads
 USER node
 EXPOSE 8787
 CMD ["node","server/index.mjs"]
 
-FROM nginx:1.28-alpine AS web
+FROM ${NGINX_BASE} AS web
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # 在构建时确认镜像具备预压缩模块；api 名称在 Compose 网络内由 DNS 提供。

@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react(), campusCorePreload()],
     base: env.VITE_BASE_PATH || '/nju-xianlin-food-map/',
+    server: { proxy: { '/backend': { target: 'http://127.0.0.1:8787', rewrite: (path) => path.replace(/^\/backend/, '') } } },
     build: { rollupOptions: { output: { manualChunks: { three: ['three'] } } } },
   };
 });

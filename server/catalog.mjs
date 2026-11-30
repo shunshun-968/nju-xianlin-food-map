@@ -5,7 +5,8 @@ SET LOCAL ROLE foodmap_reader;
 SELECT read_only FROM app.settings WHERE id=true;
 SELECT * FROM app.venues ORDER BY id;
 SELECT * FROM app.floors ORDER BY venue_id,level;
-SELECT * FROM app.stalls ORDER BY id;
+SELECT s.*, p.name AS profile_name, p.window_number, p.offering, p.official_image, p.source
+FROM app.stalls s LEFT JOIN app.stall_profiles p ON p.stall_id=s.id ORDER BY s.id;
 SELECT * FROM app.dishes ORDER BY name;
 COMMIT;`;
 
@@ -83,10 +84,13 @@ export async function readCatalog(pool) {
     stalls: stalls.map((s) => ({
       id: s.id,
       floorId: s.floor_id,
-      name: s.name,
-      category: s.category,
+      name: s.source ? s.profile_name ?? '待补充' : s.name,
+      category: s.source ? s.offering ?? '待补充' : s.category,
       position: { x: s.x, z: s.z, rotationY: s.rotation_y, width: s.width, depth: s.depth },
-      photoKey: null,
+      photoKey: s.official_image ?? null,
+      ...(s.breakfast == null ? {} : { breakfast: s.breakfast }),
+      ...(s.service_areas == null ? {} : { serviceAreas: s.service_areas }),
+      ...(s.source ? { profile: { number: s.window_number, source: s.source } } : {}),
       dishes: dishesByStall.get(s.id) || [],
     })),
   };

@@ -38,6 +38,7 @@ export type Stall = {
   serviceAreas?: StallPosition[];
   dishes: { name: string; price: number | null; description: string; photoKey: string | null }[];
   photoKey: string | null;
+  profile?: { number: string | null; source: 'verified' | 'unverified' | 'sample' };
   /** Confirmed breakfast location. Omitted means unknown, not unavailable. */
   breakfast?: boolean;
 };

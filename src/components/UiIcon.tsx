@@ -18,6 +18,13 @@ export type UiIconName =
   | 'info'
   | 'sparkles'
   | 'image'
+  | 'upload'
+  | 'camera'
+  | 'expand'
+  | 'message'
+  | 'heart'
+  | 'bookmark'
+  | 'user'
   | 'star'
   | 'eye'
   | 'eye-off'
@@ -98,6 +105,23 @@ const paths: Record<UiIconName, ReactNode> = {
       <rect x="3" y="3" width="18" height="18" rx="3" />
       <circle cx="8" cy="8" r="1.5" />
       <path d="m3 17 5-5 4 4 4-6 5 7" />
+    </>
+  ),
+  upload: <path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />,
+  camera: (
+    <>
+      <path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
+  expand: <path d="M14 4h6v6m0-6-6 6M10 20H4v-6m0 6 6-6" />,
+  message: <path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" />,
+  heart: <path d="M20.8 8.7c0 4.1-8.8 9.7-8.8 9.7s-8.8-5.6-8.8-9.7a4.5 4.5 0 0 1 8.8-1.2 4.5 4.5 0 0 1 8.8 1.2Z" />,
+  bookmark: <path d="M6 4h12v16l-6-4-6 4Z" />,
+  user: (
+    <>
+      <circle cx="12" cy="8" r="3.2" />
+      <path d="M5 20v-1a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v1" />
     </>
   ),
   star: <path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z" />,

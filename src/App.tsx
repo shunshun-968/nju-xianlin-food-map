@@ -26,7 +26,8 @@ import { eighthDumplingKiosk } from './data/eighth-canteen';
 import { tenthDumplingKiosk } from './data/tenth-canteen';
 import { eleventhDumplingKiosk } from './data/eleventh-canteen';
 import type { Catalog, MapTheme, View } from './domain';
-import { AccountPanel, useAccount } from './components/community/AccountPanel';
+import { AccountPanel, useAccount, type AccountView } from './components/community/AccountPanel';
+import { DetailSheetHandle } from './components/community/DetailSheetHandle';
 import { StallCommunity } from './components/community/StallCommunity';
 import { WindowEditor, WindowProfile } from './components/community/WindowProfile';
 import { communityAvailable } from './services/community';
@@ -39,17 +40,21 @@ export default function App() {
   const [interfaceTheme, setInterfaceTheme] = useInterfaceTheme();
   const [data, setData] = useState<Catalog | null>(null),
     [error, setError] = useState('');
-  const { account, error: sessionError, reload: reloadAccount } = useAccount();
+  const { account, error: sessionError, loading: sessionLoading, reload: reloadAccount, logout } = useAccount();
+  const [accountView, setAccountView] = useState<AccountView | null>(null);
   const [favoriteEpoch, setFavoriteEpoch] = useState(0);
   const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
+  const [contentEpoch, setContentEpoch] = useState(0);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
   const refreshCatalog = () => setCatalogEpoch((n) => n + 1);
   const {
     view,
     stallId,
     showInfo,
+    showCommunity,
     setStallId,
     setShowInfo,
+    setShowCommunity,
     openStall,
     navigate: changeView,
   } = useAppNavigation();
@@ -88,12 +93,26 @@ export default function App() {
   useModelOverlayLayout(mapArea);
   const [headerOpen, setHeaderOpen] = useState(true);
   const initialHeader = useRef(true);
+  useEffect(() => {
+    if (stallId) setHeaderOpen(true);
+  }, [stallId]);
   const exploreMap = useCallback(() => {
-    if (window.matchMedia('(max-width: 700px)').matches) return;
+    if (stallId || window.matchMedia('(max-width: 700px)').matches) return;
     initialHeader.current = false;
     setHeaderOpen(false);
-  }, []);
+  }, [stallId]);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
+  const [detailExpanded, setDetailExpanded] = useState(false);
+  const [writingComment, setWritingComment] = useState(false);
+  const communityEnabled = communityAvailable();
+  const detailDocked = mobile && communityEnabled;
+  useEffect(() => {
+    setDetailExpanded(false);
+    setWritingComment(false);
+  }, [stallId, detailDocked]);
+  useEffect(() => {
+    if (!showCommunity) setWritingComment(false);
+  }, [showCommunity]);
   useEffect(() => {
     const media = window.matchMedia('(max-width: 700px)');
     const changed = () => {
@@ -116,7 +135,7 @@ export default function App() {
     window.dispatchEvent(new Event('foodmap:overlays'));
   }, [headerOpen, interfaceTheme]);
   const hideHeader = () => {
-    if (showInfo) return;
+    if (showInfo || accountView || stallId) return;
     if (
       document.activeElement instanceof HTMLElement &&
       header.current?.contains(document.activeElement)
@@ -152,6 +171,8 @@ export default function App() {
         if (event.repeat || event.isComposing || event.defaultPrevented) return;
         event.preventDefault();
         if (showInfo) setShowInfo(false);
+        else if (detailDocked && writingComment) setWritingComment(false);
+        else if (detailDocked && detailExpanded) setDetailExpanded(false);
         else if (stallId) setStallId(null);
         else if (view.level === 'floor') navigate({ level: 'building', venueId: view.venueId });
         else if (view.level === 'building') navigate({ level: 'campus' });
@@ -170,7 +191,7 @@ export default function App() {
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [showInfo, stallId, view, navigate]);
+  }, [showInfo, stallId, view, navigate, detailDocked, detailExpanded, writingComment]);
   useEffect(() => {
     if (!showInfo || !aboutDialog.current) return;
     const previous = document.activeElement;
@@ -267,6 +288,7 @@ export default function App() {
     indoorCanteen && stall
       ? indoorCanteen.faces.find((face) => face.faceId === stall.id.replace(/-w\d+$/, ''))
       : undefined;
+  const detailTitle = stall && (stall.profile || hasOfferings ? stall.name : stallFace?.name || stall.name);
   const offeringWindow =
     hasOfferings && stall ? getIndoorWindow(indoorCanteen, stall.id) : undefined;
   const sharedNumbers = offeringWindow
@@ -320,6 +342,8 @@ export default function App() {
         onBlurCapture={(event) => {
           if (
             !mobile &&
+            !accountView &&
+            !stallId &&
             !initialHeader.current &&
             !event.currentTarget.contains(event.relatedTarget) &&
             !event.currentTarget.matches(':hover')
@@ -366,9 +390,22 @@ export default function App() {
           <UiIcon name="pin" size={17} />
           <span>南大仙林校区</span>
         </div>
-        <AccountPanel account={account} sessionError={sessionError} reloadAccount={reloadAccount}
-          favoriteEpoch={favoriteEpoch} reloadFavorites={refreshFavorites} onPublished={refreshCatalog}
-          openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }} />
+        <AccountPanel
+          account={account}
+          view={accountView}
+          onOpen={() => setAccountView('account')}
+          onClose={() => setAccountView(null)}
+          sessionLoading={sessionLoading}
+          sessionError={sessionError}
+          reloadAccount={reloadAccount}
+          logoutAccount={logout}
+          favoriteEpoch={favoriteEpoch}
+          reloadFavorites={refreshFavorites}
+          onPublished={refreshCatalog}
+          onContentChange={() => setContentEpoch((n) => n + 1)}
+          stallName={(id) => data?.stalls.find((row) => row.id === id)?.name}
+          openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }}
+        />
       </header>
       <main className="workspace">
         <FloatingSidebar campus={view.level === 'campus'}>
@@ -782,21 +819,44 @@ export default function App() {
             )}
           </div>
           {stall && (
-            <DraggableDetailPanel>
-            <aside key={stall.id} className="detail-panel" aria-label="窗口详情">
+            <DraggableDetailPanel docked={detailDocked}>
+            <aside key={stall.id} className={`detail-panel${communityEnabled ? ' detail-with-community' : ''}${detailDocked && detailExpanded ? ' is-expanded' : ''}${detailDocked && writingComment ? ' is-writing' : ''}`} aria-label="窗口详情">
+              {detailDocked && !writingComment && (
+                <DetailSheetHandle expanded={detailExpanded} onChange={setDetailExpanded} />
+              )}
               <div
                 className="detail-top"
-                tabIndex={0}
-                aria-label="窗口详情移动栏，可拖动或使用方向键移动"
-                title="拖动标题栏移动卡片，也可聚焦后用方向键移动"
+                tabIndex={detailDocked ? undefined : 0}
+                aria-label={detailDocked ? undefined : '窗口详情移动栏，可拖动或使用方向键移动'}
+                title={detailDocked ? undefined : '拖动标题栏移动卡片，也可聚焦后用方向键移动'}
               >
-                <span className="tiny-tag">{isModeledFloor || isSingleWindowVenue ? '窗口信息' : '示例窗口'}</span>
-                <span className="detail-drag-hint" aria-hidden="true">拖动移位</span>
-                <button aria-label="关闭窗口详情" onClick={() => setStallId(null)}>
-                  <UiIcon name="close" size={19} />
+                {detailDocked ? (
+                  <h2>{writingComment ? '写评论' : detailTitle}</h2>
+                ) : (
+                  <span className="detail-kicker">{isModeledFloor || isSingleWindowVenue ? '窗口信息' : '示例窗口'}</span>
+                )}
+                {!detailDocked && <span className="detail-drag-hint" aria-hidden="true">拖动移位</span>}
+                <button
+                  type="button"
+                  aria-label={writingComment ? '返回评论列表' : '关闭窗口详情'}
+                  onClick={() => writingComment ? setWritingComment(false) : setStallId(null)}
+                >
+                  <UiIcon name={writingComment ? 'arrow-left' : 'close'} size={19} />
                 </button>
               </div>
-              <h2>{stall.profile || hasOfferings ? stall.name : stallFace?.name || stall.name}</h2>
+              {!detailDocked && <h2>{detailTitle}</h2>}
+              {writingComment && <p className="detail-writing-window">{detailTitle}</p>}
+              {communityEnabled && (
+                <nav className="detail-section-nav" aria-label="窗口详情栏目">
+                  <button aria-pressed={!showCommunity} aria-controls="window-profile-section" onClick={() => setShowCommunity(false)}>
+                    窗口资料
+                  </button>
+                  <button aria-pressed={showCommunity} aria-controls="window-community-section" onClick={() => setShowCommunity(true)}>
+                    <UiIcon name="message" size={16} /> 评论与图片
+                  </button>
+                </nav>
+              )}
+              <div id="window-profile-section" hidden={showCommunity && communityAvailable()}>
               {stall.profile ? <WindowProfile key={stall.id} stall={stall} /> : <>
               {communityAvailable() && <small>{isModeledFloor || isSingleWindowVenue ? '初始采集资料 · 待核实' : '示例资料'}</small>}
               {isNinanHut && <NinanHutDetails meal={ninanMeal} onMealChange={changeNinanMeal} />}
@@ -893,7 +953,27 @@ export default function App() {
               </>}
               {stall.profile && stall.breakfast && <p>供应早餐</p>}
               {account.user?.role === 'admin' && account.writes && <WindowEditor key={stall.id} id={stall.id} onPublished={refreshCatalog} />}
-              {communityAvailable() && <StallCommunity key={stall.id} stallId={stall.id} account={account} onFavorite={refreshFavorites} />}
+              </div>
+              {communityEnabled && (
+                <div id="window-community-section" hidden={!showCommunity}>
+                  <StallCommunity
+                    stallId={stall.id}
+                    account={account}
+                    mobile={detailDocked}
+                    expanded={detailExpanded}
+                    writing={detailDocked && writingComment}
+                    expandDetail={() => setDetailExpanded(true)}
+                    onWritingChange={setWritingComment}
+                    onLogin={(forComment) => {
+                      setHeaderOpen(true);
+                      setAccountView(forComment ? 'login' : 'account');
+                    }}
+                    onFavorite={refreshFavorites}
+                    favoriteEpoch={favoriteEpoch}
+                    contentEpoch={contentEpoch}
+                  />
+                </div>
+              )}
             </aside>
             </DraggableDetailPanel>
           )}

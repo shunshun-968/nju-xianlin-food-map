@@ -18,13 +18,17 @@ DO $$ BEGIN
     GRANT INSERT,UPDATE ON app.stall_profiles TO foodmap_interaction;
     GRANT INSERT,UPDATE,DELETE ON app.dishes TO foodmap_interaction;
     GRANT SELECT(id,display_name),UPDATE(display_name) ON app.users TO foodmap_interaction;
-    GRANT SELECT,INSERT,UPDATE,DELETE ON app.comments,app.media,app.stall_likes,app.stall_favorites,app.upload_usage TO foodmap_interaction;
-    GRANT SELECT,INSERT,UPDATE(status) ON app.reports TO foodmap_interaction;
+    GRANT SELECT,INSERT,UPDATE,DELETE ON app.comments,app.stall_likes,app.stall_favorites,app.upload_usage TO foodmap_interaction;
+    GRANT SELECT,INSERT,DELETE ON app.media TO foodmap_interaction;
+    REVOKE UPDATE ON app.media FROM foodmap_interaction;
+    REVOKE ALL ON app.reports FROM foodmap_interaction;
+    REVOKE UPDATE(status) ON app.reports FROM foodmap_interaction;
     GRANT INSERT ON app.audit_log TO foodmap_interaction;
     GRANT USAGE ON SEQUENCE app.audit_log_id_seq TO foodmap_interaction;
     REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app FROM PUBLIC;
+    REVOKE EXECUTE ON FUNCTION app.current_staff() FROM foodmap_interaction;
     GRANT EXECUTE ON FUNCTION app.current_actor(),app.current_admin() TO foodmap_reader,foodmap_interaction;
-    GRANT EXECUTE ON FUNCTION app.current_staff(),app.public_nickname(uuid),app.like_count(text),
+    GRANT EXECUTE ON FUNCTION app.public_nickname(uuid),app.like_count(text),
       app.start_web_session(text,text,text,timestamptz),app.read_web_session(text),app.end_web_session(text)
       TO foodmap_interaction;
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN

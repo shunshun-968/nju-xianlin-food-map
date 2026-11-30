@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ import { createPhotoStorage } from '../server/photo-storage.mjs';
 assert.equal(process.env.FOODMAP_TEST_DATABASE, '1', 'Use a disposable database.');
 const prefix = '/backend/api/community';
 
-test('isolated community roles, publishing, concurrency, privacy, paging and review', async (t) => {
+test('isolated community roles, publishing, concurrency, paging, directly published comments and linked photos', async (t) => {
   const db = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 8 });
   const suffix = randomUUID().slice(0, 8);
   const id = `test-${suffix}`;
@@ -123,7 +123,7 @@ test('isolated community roles, publishing, concurrency, privacy, paging and rev
   assert.equal((await feed('comments')).items.length, 0);
   await status(401, post(`${endpoint}/comments`, null, { body: '游客评论' }));
   await status(401, call(`${prefix}/favorites`));
-  const [owner, other, moderator] = await Promise.all(identities.map(login));
+  const [owner, other, admin] = await Promise.all(identities.map(login));
   await db.query(
     "UPDATE app.users SET role='admin' WHERE id=(SELECT user_id FROM app.auth_identities WHERE subject=$1)",
     [identities[2]],
@@ -162,7 +162,7 @@ test('isolated community roles, publishing, concurrency, privacy, paging and rev
     dishes: [{ name: '套餐', priceFen: 1234, description: '说明' }],
   };
   await status(403, put(`${endpoint}/profile`, owner, profile));
-  await status(200, put(`${endpoint}/profile`, moderator, profile));
+  await status(200, put(`${endpoint}/profile`, admin, profile));
   const catalog = await readCatalog(db);
   const published = catalog.stalls.find((row) => row.id === stall);
   assert.equal(published.name, '已发布窗口');
@@ -176,105 +176,90 @@ test('isolated community roles, publishing, concurrency, privacy, paging and rev
   const { id: comment } = await (
     await status(201, post(`${endpoint}/comments`, owner, { body: '第一条测试评论' }))
   ).json();
-  assert.equal((await feed('comments')).items.length, 0);
+  assert.equal((await feed('comments')).items[0].nickname, '窗口测试员');
   assert.equal(
     (await (await call(`${prefix}/mine/comments`, owner)).json()).items[0].status,
-    'pending',
+    'approved',
   );
-  await status(403, call(`${prefix}/review/comments`, other));
+  await status(404, call(`${prefix}/review/comments`, admin));
+  await status(404, post(`${prefix}/reports`, other, { kind: 'comments', id: comment }));
   await status(404, patch(`${prefix}/comments/${comment}`, other, { body: '冒充编辑' }));
   await status(404, remove(`${prefix}/comments/${comment}`, other));
-  await status(
-    200,
-    patch(`${prefix}/review/comments/${comment}`, moderator, { status: 'approved', revision: 1 }),
-  );
-  assert.equal((await feed('comments')).items[0].nickname, '窗口测试员');
-  await status(
-    201,
-    post(`${prefix}/reports`, other, { kind: 'comments', id: comment, reason: '测试原因' }),
-  );
-  const report = (await (await call(`${prefix}/review/reports`, moderator)).json()).items[0];
-  assert.equal(report.reportedBody, '第一条测试评论');
-  await status(
-    200,
-    patch(`${prefix}/review/reports/${report.id}`, moderator, { status: 'resolved' }),
-  );
-  await status(200, patch(`${prefix}/comments/${comment}`, owner, { body: '重新审核的评论' }));
-  assert.equal((await feed('comments')).items.length, 0);
-  await status(
-    409,
-    patch(`${prefix}/review/comments/${comment}`, moderator, { status: 'approved', revision: 1 }),
-  );
-  await status(
-    200,
-    patch(`${prefix}/review/comments/${comment}`, moderator, { status: 'approved', revision: 2 }),
-  );
+  await status(200, patch(`${prefix}/comments/${comment}`, owner, { body: '编辑后直接更新' }));
+  assert.equal((await feed('comments')).items[0].body, '编辑后直接更新');
   await db.query(
     `INSERT INTO app.comments(user_id,stall_id,body,status,created_at)
-    SELECT (SELECT user_id FROM app.auth_identities WHERE subject=$1),$2,concat('分页测试',n),'approved',now() FROM generate_series(1,21) n`,
+     SELECT (SELECT user_id FROM app.auth_identities WHERE subject=$1),$2,concat('分页测试',n),'approved',now()
+     FROM generate_series(1,21) n`,
     [identities[0], stall],
   );
   const first = await feed('comments');
   const next = await feed('comments', null, `?before=${first.next}`);
   assert.equal(first.items.length, 20);
   assert.equal(new Set([...first.items, ...next.items].map((item) => item.id)).size, 22);
-  await status(
-    201,
-    post(`${prefix}/reports`, other, { kind: 'comments', id: comment, reason: '测试撤下流程' }),
-  );
-  const takeDown = (await (await call(`${prefix}/review/reports`, moderator)).json()).items[0];
-  await status(
-    200,
-    patch(`${prefix}/review/reports/${takeDown.id}`, moderator, {
-      status: 'resolved',
-      remove: true,
-    }),
-  );
   assert.equal(
-    (await db.query('SELECT status FROM app.comments WHERE id=$1', [comment])).rows[0].status,
-    'rejected',
+    (await (await status(200, call(`${endpoint}/comments/${comment}`))).json()).id,
+    comment,
   );
   await status(200, remove(`${prefix}/comments/${comment}`, owner));
 
-  await status(
-    415,
-    call(`${endpoint}/images`, owner, {
-      method: 'POST',
-      body: '<svg/>',
-      headers: { 'Content-Type': 'image/png' },
-    }),
+  const legacy = await db.query(
+    `INSERT INTO app.comments(user_id,stall_id,body,status)
+     VALUES((SELECT user_id FROM app.auth_identities WHERE subject=$1),$2,'旧的未公开评论','pending') RETURNING id`,
+    [identities[0], stall],
   );
+  await status(404, call(`${endpoint}/comments/${legacy.rows[0].id}`));
+  await status(404, call(`${endpoint}/comments/${legacy.rows[0].id}`, owner));
+
   const png = await sharp({ create: { width: 12, height: 10, channels: 3, background: 'red' } })
     .png()
     .toBuffer();
-  const upload = () =>
-    call(`${endpoint}/images`, owner, {
-      method: 'POST',
-      body: png,
-      headers: { 'Content-Type': 'image/png' },
-    });
-  const { id: photo } = await (await status(201, upload())).json();
+  const validImage = new Blob([png], { type: 'image/png' });
+  const invalidImage = new Blob(['<svg/>'], { type: 'image/png' });
+  const upload = (images) => {
+    const form = new FormData();
+    form.set('body', '评论与配图一起公开');
+    for (const image of images) form.append('photos', image, 'test.png');
+    return call(`${endpoint}/comments`, owner, { method: 'POST', body: form });
+  };
+  await status(415, upload([validImage, invalidImage]));
+  assert.deepEqual(await readdir(join(photos, 'user')), []);
   assert.equal((await feed('images')).items.length, 0);
-  await status(404, call(`${prefix}/images/${photo}/file`));
-  await status(404, call(`${prefix}/images/${photo}/file`, other));
-  const imageResponse = await status(200, call(`${prefix}/images/${photo}/file`, owner));
-  assert.equal(imageResponse.headers.get('content-type'), 'image/webp');
-  await status(
-    200,
-    patch(`${prefix}/review/images/${photo}`, moderator, { status: 'approved', revision: 1 }),
+  assert.equal(
+    (await feed('comments')).items.some((item) => item.body === '评论与配图一起公开'),
+    false,
   );
-  assert.equal((await feed('images')).items[0].id, photo);
-  await status(200, call(`${prefix}/images/${photo}/file`));
-  await status(404, remove(`${prefix}/images/${photo}`, other));
-  await status(200, remove(`${prefix}/images/${photo}`, owner));
-  await status(404, call(`${prefix}/images/${photo}/file`));
+  const photoComment = (await (await status(201, upload([validImage, validImage]))).json()).id;
+  const gallery = (await feed('images')).items;
+  assert.deepEqual(
+    gallery.map((item) => item.commentId),
+    [photoComment, photoComment],
+  );
+  const original = await (await status(200, call(`${endpoint}/comments/${photoComment}`))).json();
+  assert.equal(original.body, '评论与配图一起公开');
+  assert.deepEqual(
+    new Set(original.images.map((image) => image.id)),
+    new Set(gallery.map((image) => image.id)),
+  );
+  assert.deepEqual((await feed('comments')).items[0].images, original.images);
+  const firstFile = `${prefix}/images/${gallery[0].id}/file`;
+  const imageResponse = await status(200, call(firstFile));
+  assert.equal(imageResponse.headers.get('content-type'), 'image/webp');
+  await status(404, remove(`${prefix}/images/${gallery[0].id}`, other));
+
   await db.query(
     'UPDATE app.upload_usage SET uploads=10 WHERE user_id=(SELECT user_id FROM app.auth_identities WHERE subject=$1)',
     [identities[0]],
   );
-  await status(429, upload());
+  await status(429, upload([validImage]));
+  assert.equal((await readdir(join(photos, 'user'))).length, 2);
+  await status(200, remove(`${prefix}/comments/${photoComment}`, owner));
+  await status(404, call(firstFile));
+  await status(404, call(`${endpoint}/comments/${photoComment}`));
+  assert.equal((await feed('images')).items.length, 0);
+  assert.deepEqual(await readdir(join(photos, 'user')), []);
 
-  await status(200, put(`${endpoint}/profile`, moderator, { ...profile, active: false }));
+  await status(200, put(`${endpoint}/profile`, admin, { ...profile, active: false }));
   assert(!(await readCatalog(db)).stalls.some((row) => row.id === stall));
   assert.equal((await (await call(`${prefix}/favorites`, owner)).json()).items[0].available, false);
   await status(200, remove(`${endpoint}/favorites`, owner));

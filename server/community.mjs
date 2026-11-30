@@ -1,16 +1,37 @@
 import { asCommunity } from './community-db.mjs';
-import { fail, readJson, sendJson, text } from './http.mjs';
+import { fail, readBytes, readJson, sendJson, text } from './http.mjs';
+import { photoByteLimit } from './photo-storage.mjs';
 import { publishProfile, readProfile } from './window-profiles.mjs';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const pageSize = 20;
-const contentTables = { comments: 'comments', images: 'media', reports: 'reports' };
 const toggleTables = { likes: 'stall_likes', favorites: 'stall_favorites' };
-const reviewStates = {
-  comments: ['approved', 'rejected'],
-  images: ['approved', 'rejected'],
-  reports: ['resolved', 'dismissed'],
-};
+const commentImages = `coalesce((
+  SELECT json_agg(json_build_object('id', m.id, 'width', m.width, 'height', m.height)
+                  ORDER BY m.created_at,m.id)
+  FROM app.media m WHERE m.comment_id=c.id AND m.status='approved'
+), '[]'::json) AS images`;
+const publicCommentFields = `c.id,c.body,c.created_at AS "createdAt", ${commentImages},
+  app.public_nickname(c.user_id) AS nickname, coalesce(c.user_id=$2,false) AS own`;
+
+async function readPhotoComment(req) {
+  const bytes = await readBytes(req, photoByteLimit + 32_768);
+  let form;
+  try {
+    form = await new Response(bytes, {
+      headers: { 'Content-Type': req.headers['content-type'] },
+    }).formData();
+  } catch {
+    throw fail(400, 'INVALID_COMMENT_FORM');
+  }
+  const photos = form.getAll('photos');
+  if (photos.length > 4) throw fail(400, 'TOO_MANY_PHOTOS');
+  if (photos.some((photo) => !(photo instanceof File) || !photo.size))
+    throw fail(400, 'INVALID_COMMENT_FORM');
+  if (photos.reduce((total, photo) => total + photo.size, 0) > photoByteLimit)
+    throw fail(413, 'BODY_TOO_LARGE');
+  return { body: text(form.get('body'), 2000), photos };
+}
 
 function paging(url) {
   const cursor = url.searchParams.get('before');
@@ -69,6 +90,94 @@ export function createCommunityHandler({
   logError = console.error,
 }) {
   const throttle = rateLimit();
+  let uploading = 0;
+  async function removeFiles(keys) {
+    for (const key of keys)
+      await storage
+        .remove(key)
+        .catch((error) => logError('User file cleanup failed:', error.code || error.name));
+  }
+
+  async function publishComment(req, run, actor, stall) {
+    const hasForm = req.headers['content-type']?.split(';')[0] === 'multipart/form-data';
+    if (hasForm) {
+      throttle(`upload:${actor.id}`, 4);
+      if (uploading >= 3) throw fail(429, 'UPLOAD_BUSY');
+      uploading++;
+    }
+    const files = [];
+    let committing = false;
+    try {
+      const { body, photos } = hasForm
+        ? await readPhotoComment(req)
+        : { body: text((await readJson(req)).body, 2000), photos: [] };
+      if (photos.length) await run((db) => requireStall(db, stall));
+      for (const photo of photos) files.push(await storage.save(photo));
+      committing = true;
+      return await run(async (db) => {
+        await requireStall(db, stall);
+        if (files.length) {
+          await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,42))', [actor.id]);
+          const { rows } = await db.query(
+            'SELECT count(*)::int AS count FROM app.media WHERE owner_id=$1',
+            [actor.id],
+          );
+          if (rows[0].count + files.length > 100) throw fail(429, 'UPLOAD_QUOTA');
+          const quota = await db.query(
+            `INSERT INTO app.upload_usage(user_id,day,uploads)
+             VALUES($1,(now() AT TIME ZONE 'Asia/Shanghai')::date,$2)
+             ON CONFLICT(user_id,day) DO UPDATE SET uploads=app.upload_usage.uploads+excluded.uploads
+             WHERE app.upload_usage.uploads+excluded.uploads<=10 RETURNING uploads`,
+            [actor.id, files.length],
+          );
+          if (!quota.rowCount) throw fail(429, 'UPLOAD_QUOTA');
+        }
+        const {
+          rows: [comment],
+        } = await db.query(
+          'INSERT INTO app.comments(user_id,stall_id,body) VALUES($1,$2,$3) RETURNING id,status',
+          [actor.id, stall, body],
+        );
+        for (const file of files)
+          await db.query(
+            `INSERT INTO app.media(id,owner_id,comment_id,storage_key,mime_type,bytes,sha256,width,height)
+             VALUES($1,$2,$3,$4,'image/webp',$5,$6,$7,$8)`,
+            [
+              file.id,
+              actor.id,
+              comment.id,
+              file.key,
+              file.bytes,
+              file.sha,
+              file.width,
+              file.height,
+            ],
+          );
+        return comment;
+      });
+    } catch (error) {
+      if (files.length) {
+        if (!committing) {
+          await removeFiles(files.map(({ key }) => key));
+        } else {
+          // Preserve files when a failed connection leaves the commit outcome unknown.
+          const present = await run((db) =>
+            db.query('SELECT id FROM app.media WHERE id=ANY($1::uuid[])', [
+              files.map(({ id }) => id),
+            ]),
+          ).catch(() => null);
+          if (present) {
+            const saved = new Set(present.rows.map(({ id }) => id));
+            await removeFiles(files.filter(({ id }) => !saved.has(id)).map(({ key }) => key));
+          }
+        }
+      }
+      throw error;
+    } finally {
+      if (hasForm) uploading--;
+    }
+  }
+
   return async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
@@ -79,9 +188,10 @@ export function createCommunityHandler({
         return await auth.handle(req, res, url);
       }
       const method = req.method;
-      const [collection, key, sub, extra] = url.pathname.slice('/api/community/'.length).split('/');
+      const [collection, key, sub, extra, tail] = url.pathname
+        .slice('/api/community/'.length)
+        .split('/');
       const actor = await auth.actor(req);
-      const staff = ['admin', 'moderator'].includes(actor?.role);
       const admin = actor?.role === 'admin';
       const write = !['GET', 'HEAD'].includes(method);
       if (write) {
@@ -92,7 +202,7 @@ export function createCommunityHandler({
       }
       const run = (action) => asCommunity(pool, actor, action);
       const json = (data, status = 200) => sendJson(res, status, data);
-      if (extra && collection !== 'stalls') throw fail(404, 'NOT_FOUND');
+      if (tail !== undefined || (extra && collection !== 'stalls')) throw fail(404, 'NOT_FOUND');
 
       if (collection === 'admin' && key === 'stalls' && !sub && method === 'GET') {
         if (!admin) throw fail(403, 'STAFF_REQUIRED');
@@ -129,7 +239,23 @@ export function createCommunityHandler({
         return json({ items: rows });
       }
 
-      if (collection === 'stalls' && /^[\w-]{1,100}$/.test(key ?? '') && !extra) {
+      if (collection === 'stalls' && /^[\w-]{1,100}$/.test(key ?? '') && extra) {
+        if (sub !== 'comments' || method !== 'GET' || !uuid.test(extra))
+          throw fail(404, 'NOT_FOUND');
+        const comment = await run(async (db) => {
+          await requireStall(db, key);
+          const { rows } = await db.query(
+            `SELECT ${publicCommentFields} FROM app.comments c
+             WHERE c.stall_id=$1 AND c.id=$3 AND c.status='approved'`,
+            [key, actor?.id, extra],
+          );
+          return rows[0];
+        });
+        if (!comment) throw fail(404, 'CONTENT_NOT_FOUND');
+        return json(comment);
+      }
+
+      if (collection === 'stalls' && /^[\w-]{1,100}$/.test(key ?? '')) {
         if (['likes', 'favorites'].includes(sub) && ['PUT', 'DELETE'].includes(method)) {
           const table = toggleTables[sub];
           await run(async (db) => {
@@ -169,70 +295,32 @@ export function createCommunityHandler({
           return json(rows[0]);
         }
         if (['comments', 'images'].includes(sub) && method === 'GET') {
-          const table = contentTables[sub];
-          const field = sub === 'comments' ? 'c.body' : 'c.width,c.height';
-          const owner = sub === 'comments' ? 'user_id' : 'owner_id';
-          const rows = await run(async (db) => {
+          const comments = sub === 'comments';
+          const { rows } = await run(async (db) => {
             await requireStall(db, key);
-            return (
-              await db.query(
-                `SELECT c.id,${field},c.created_at AS "createdAt",c.created_at::text AS cursor,
-              app.public_nickname(c.${owner}) AS nickname, coalesce(c.${owner}=$2,false) AS own
-              FROM app.${table} c WHERE c.stall_id=$1 AND c.status='approved'
-              AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid))
-              ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,
-                [key, actor?.id, ...paging(url)],
-              )
-            ).rows;
+            return comments
+              ? db.query(
+                  `SELECT ${publicCommentFields},c.created_at::text AS cursor
+                   FROM app.comments c WHERE c.stall_id=$1 AND c.status='approved'
+                   AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid))
+                   ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,
+                  [key, actor?.id, ...paging(url)],
+                )
+              : db.query(
+                  `SELECT m.id,m.width,m.height,m.comment_id AS "commentId",
+                    m.created_at AS "createdAt",m.created_at::text AS cursor,
+                    app.public_nickname(c.user_id) AS nickname
+                   FROM app.media m JOIN app.comments c ON c.id=m.comment_id
+                   WHERE c.stall_id=$1 AND c.status='approved' AND m.status='approved'
+                   AND ($2::timestamptz IS NULL OR (m.created_at,m.id)<($2::timestamptz,$3::uuid))
+                   ORDER BY m.created_at DESC,m.id DESC LIMIT $4`,
+                  [key, ...paging(url)],
+                );
           });
           return json(page(rows));
         }
         if (sub === 'comments' && method === 'POST') {
-          const body = text((await readJson(req)).body, 2000);
-          const { rows } = await run(async (db) => {
-            await requireStall(db, key);
-            return db.query(
-              'INSERT INTO app.comments(user_id,stall_id,body) VALUES($1,$2,$3) RETURNING id,status',
-              [actor.id, key, body],
-            );
-          });
-          return json(rows[0], 201);
-        }
-        if (sub === 'images' && method === 'POST') {
-          throttle(`upload:${actor.id}`, 4);
-          await run((db) => requireStall(db, key));
-          const file = await storage.save(req);
-          try {
-            await run(async (db) => {
-              await requireStall(db, key);
-              await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,42))', [actor.id]);
-              const inventory = await db.query(
-                'SELECT count(*)::int AS count FROM app.media WHERE owner_id=$1',
-                [actor.id],
-              );
-              if (inventory.rows[0].count >= 100) throw fail(429, 'UPLOAD_QUOTA');
-              const quota = await db.query(
-                `INSERT INTO app.upload_usage(user_id,day,uploads)
-                VALUES($1,(now() AT TIME ZONE 'Asia/Shanghai')::date,1) ON CONFLICT(user_id,day)
-                DO UPDATE SET uploads=app.upload_usage.uploads+1 WHERE app.upload_usage.uploads<10 RETURNING uploads`,
-                [actor.id],
-              );
-              if (!quota.rowCount) throw fail(429, 'UPLOAD_QUOTA');
-              await db.query(
-                `INSERT INTO app.media(id,owner_id,stall_id,storage_key,mime_type,bytes,sha256,width,height)
-                VALUES($1,$2,$3,$4,'image/webp',$5,$6,$7,$8)`,
-                [file.id, actor.id, key, file.key, file.bytes, file.sha, file.width, file.height],
-              );
-            });
-          } catch (error) {
-            // If commit was ambiguous, preserve the file until the database can be checked.
-            const present = await run((db) =>
-              db.query('SELECT id FROM app.media WHERE id=$1', [file.id]),
-            ).catch(() => null);
-            if (present && !present.rowCount) await storage.remove(file.key).catch(() => {});
-            throw error;
-          }
-          return json({ id: file.id, status: 'pending' }, 201);
+          return json(await publishComment(req, run, actor, key), 201);
         }
       }
 
@@ -240,131 +328,94 @@ export function createCommunityHandler({
         const { rows } = await run((db) =>
           db.query(
             `SELECT m.storage_key FROM app.media m
-          WHERE m.id=$1 AND (m.owner_id=$2 OR $3::boolean OR (m.status='approved' AND EXISTS
-            (SELECT 1 FROM app.stalls s JOIN app.floors f ON f.id=s.floor_id JOIN app.venues v ON v.id=f.venue_id
-             WHERE s.id=m.stall_id AND s.active AND v.published)))`,
-            [key, actor?.id, staff],
+             LEFT JOIN app.comments c ON c.id=m.comment_id
+             WHERE m.id=$1 AND (m.owner_id=$2 OR (m.status='approved'
+               AND (m.comment_id IS NULL OR c.status='approved') AND EXISTS (
+                 SELECT 1 FROM app.stalls s JOIN app.floors f ON f.id=s.floor_id
+                 JOIN app.venues v ON v.id=f.venue_id
+                 WHERE s.id=coalesce(c.stall_id,m.stall_id) AND s.active AND v.published
+               )))`,
+            [key, actor?.id],
           ),
         );
         if (!rows[0]) throw fail(404, 'IMAGE_NOT_FOUND');
         return await storage.read(rows[0].storage_key, res);
       }
 
+      if (collection === 'comments' && uuid.test(key ?? '') && !sub && method === 'PATCH') {
+        const body = text((await readJson(req)).body, 2000);
+        const result = await run((db) =>
+          db.query(
+            `UPDATE app.comments SET body=$2,status='approved',revision=revision+1,updated_at=now()
+             WHERE id=$1 AND user_id=$3 RETURNING id`,
+            [key, body, actor.id],
+          ),
+        );
+        if (!result.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
+        return json({ ok: true, status: 'approved' });
+      }
+
       if (
         ['comments', 'images'].includes(collection) &&
         uuid.test(key ?? '') &&
         !sub &&
-        ['PATCH', 'DELETE'].includes(method)
+        method === 'DELETE'
       ) {
-        const table = contentTables[collection];
-        const owner = collection === 'comments' ? 'user_id' : 'owner_id';
-        if (method === 'PATCH' && collection !== 'comments') throw fail(405, 'METHOD_NOT_ALLOWED');
-        const body = method === 'PATCH' ? text((await readJson(req)).body, 2000) : null;
-        const removedKey = await run(async (db) => {
-          const result =
-            method === 'PATCH'
-              ? await db.query(
-                  `UPDATE app.comments SET body=$2,status='pending',revision=revision+1,updated_at=now()
-              WHERE id=$1 AND user_id=$3 RETURNING id`,
-                  [key, body, actor.id],
-                )
-              : await db.query(
-                  `DELETE FROM app.${table} WHERE id=$1 AND ${owner}=$2 RETURNING ${collection === 'images' ? 'storage_key' : 'id'}`,
-                  [key, actor.id],
-                );
-          if (!result.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
-          return result.rows[0].storage_key;
-        });
-        if (removedKey)
-          await storage
-            .remove(removedKey)
-            .catch((error) => logError('Private file cleanup failed:', error.code || error.name));
-        return json({ ok: true, ...(method === 'PATCH' ? { status: 'pending' } : {}) });
-      }
-
-      if (collection === 'reports' && !key && method === 'POST') {
-        const { kind, id, reason } = await readJson(req);
-        if (!['comments', 'images'].includes(kind) || !uuid.test(id ?? ''))
-          throw fail(400, 'INVALID_REPORT');
-        const reasonText = text(reason, 1000);
-        const field = kind === 'comments' ? 'comment_id' : 'media_id';
-        const inserted = await run((db) =>
-          db.query(
-            `INSERT INTO app.reports(reporter_id,${field},reason)
-          SELECT $2,c.id,$3 FROM app.${contentTables[kind]} c JOIN app.stalls s ON s.id=c.stall_id
-          JOIN app.floors f ON f.id=s.floor_id JOIN app.venues v ON v.id=f.venue_id
-          WHERE c.id=$1 AND c.status='approved' AND s.active AND v.published RETURNING id`,
-            [id, actor.id, reasonText],
-          ),
-        );
-        if (!inserted.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
-        return json({ ok: true }, 201);
-      }
-
-      if (['mine', 'review'].includes(collection) && Object.hasOwn(contentTables, key ?? '')) {
-        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
-        const review = collection === 'review';
-        if (review && !staff) throw fail(403, 'STAFF_REQUIRED');
-        const table = contentTables[key];
-        const owner =
-          key === 'comments' ? 'user_id' : key === 'images' ? 'owner_id' : 'reporter_id';
-        if (!sub && method === 'GET') {
-          const fields =
-            key === 'reports'
-              ? `c.reason AS body,c.comment_id AS "commentId",c.media_id AS "imageId"
-              ${review ? ',(SELECT body FROM app.comments WHERE id=c.comment_id) AS "reportedBody"' : ''}`
-              : `c.stall_id AS "stallId",c.revision${key === 'comments' ? ',c.body' : ',c.width,c.height'}`;
-          const filter = review
-            ? `c.status='${key === 'reports' ? 'open' : 'pending'}'`
-            : `c.${owner}=$4`;
-          const params = [...paging(url), ...(review ? [] : [actor.id])];
-          const { rows } = await run((db) =>
-            db.query(
-              `SELECT c.id,c.status,${fields},c.created_at AS "createdAt",
-            c.created_at::text AS cursor FROM app.${table} c WHERE ${filter}
-            AND ($1::timestamptz IS NULL OR (c.created_at,c.id)<($1::timestamptz,$2::uuid))
-            ORDER BY c.created_at DESC,c.id DESC LIMIT $3`,
-              params,
-            ),
+        const keys = await run(async (db) => {
+          if (collection === 'images') {
+            const { rows } = await db.query(
+              'DELETE FROM app.media WHERE id=$1 AND owner_id=$2 RETURNING storage_key',
+              [key, actor.id],
+            );
+            if (!rows.length) throw fail(404, 'CONTENT_NOT_FOUND');
+            return [rows[0].storage_key];
+          }
+          const comment = await db.query(
+            'SELECT id FROM app.comments WHERE id=$1 AND user_id=$2 FOR UPDATE',
+            [key, actor.id],
           );
-          return json(page(rows));
-        }
-        if (review && uuid.test(sub ?? '') && method === 'PATCH') {
-          const { status, revision, remove: takeDown } = await readJson(req);
-          if (
-            !reviewStates[key].includes(status) ||
-            (key !== 'reports' && !Number.isInteger(revision)) ||
-            (takeDown !== undefined &&
-              (typeof takeDown !== 'boolean' || key !== 'reports' || status !== 'resolved'))
-          )
-            throw fail(400, 'INVALID_REVIEW');
-          await run(async (db) => {
-            const sql =
-              key === 'reports'
-                ? "UPDATE app.reports SET status=$2 WHERE id=$1 AND status='open' RETURNING id,comment_id,media_id"
-                : `UPDATE app.${table} SET status=$2 WHERE id=$1 AND status='pending' AND revision=$3 RETURNING id`;
-            const result = await db.query(
-              sql,
-              key === 'reports' ? [sub, status] : [sub, status, revision],
-            );
-            if (!result.rowCount) throw fail(409, 'REVIEW_CHANGED');
-            if (takeDown) {
-              const target = result.rows[0];
-              const targetTable = target.comment_id ? 'comments' : 'media';
-              const targetId = target.comment_id ?? target.media_id;
-              await db.query(
-                `UPDATE app.${targetTable} SET status='rejected' WHERE id=$1 AND status='approved'`,
-                [targetId],
-              );
-            }
-            await db.query(
-              'INSERT INTO app.audit_log(actor_id,action,target_id,detail) VALUES($1,$2,$3,$4)',
-              [actor.id, `review_${key}`, sub, { status, ...(takeDown ? { takeDown: true } : {}) }],
-            );
-          });
-          return json({ ok: true });
-        }
+          if (!comment.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
+          const { rows } = await db.query('SELECT storage_key FROM app.media WHERE comment_id=$1', [
+            key,
+          ]);
+          await db.query('DELETE FROM app.comments WHERE id=$1 AND user_id=$2', [key, actor.id]);
+          return rows.map(({ storage_key }) => storage_key);
+        });
+        await removeFiles(keys);
+        return json({ ok: true });
       }
+
+      if (
+        collection === 'mine' &&
+        ['comments', 'images'].includes(key) &&
+        !sub &&
+        method === 'GET'
+      ) {
+        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
+        const comments = key === 'comments';
+        const { rows } = await run((db) =>
+          comments
+            ? db.query(
+                `SELECT c.id,c.status,c.stall_id AS "stallId",c.body,${commentImages},
+                  c.created_at AS "createdAt",c.created_at::text AS cursor
+                 FROM app.comments c WHERE c.user_id=$4
+                 AND ($1::timestamptz IS NULL OR (c.created_at,c.id)<($1::timestamptz,$2::uuid))
+                 ORDER BY c.created_at DESC,c.id DESC LIMIT $3`,
+                [...paging(url), actor.id],
+              )
+            : db.query(
+                `SELECT m.id,m.status,m.width,m.height,m.comment_id AS "commentId",
+                  coalesce(c.stall_id,m.stall_id) AS "stallId",
+                  m.created_at AS "createdAt",m.created_at::text AS cursor
+                 FROM app.media m LEFT JOIN app.comments c ON c.id=m.comment_id WHERE m.owner_id=$4
+                 AND ($1::timestamptz IS NULL OR (m.created_at,m.id)<($1::timestamptz,$2::uuid))
+                 ORDER BY m.created_at DESC,m.id DESC LIMIT $3`,
+                [...paging(url), actor.id],
+              ),
+        );
+        return json(page(rows));
+      }
+
       throw fail(404, 'NOT_FOUND');
     } catch (error) {
       if (res.headersSent) {

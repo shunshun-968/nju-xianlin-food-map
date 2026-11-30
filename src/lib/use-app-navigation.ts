@@ -46,6 +46,8 @@ export function navigationPath(state: NavigationState): NavigationState[] {
 }
 export function navigationUrl(state: NavigationState, current: URL) {
   const url = new URL(current);
+  if (url.hash === '#community' && (!state.stallId || state.stallId !== url.searchParams.get('stall')))
+    url.hash = '';
   for (const key of ['floor', 'venue', 'stall', 'info']) url.searchParams.delete(key);
   if (state.view.level === 'floor') url.searchParams.set('floor', state.view.floorId);
   if (state.view.level === 'building') url.searchParams.set('venue', state.view.venueId);
@@ -57,12 +59,14 @@ export function navigationUrl(state: NavigationState, current: URL) {
 /** Browser Back/Forward, Escape and in-page breadcrumbs share the same history. */
 export function useAppNavigation() {
   const [state, setState] = useState(() => readNavigation(new URL(window.location.href)));
+  const [showCommunity, setShowCommunity] = useState(() => window.location.hash === '#community');
   const current = useRef(state);
   useEffect(() => {
     // Deep links also get their parent levels, without adding duplicates after refresh.
     if (window.history.state?.foodmapNavigation !== 1) {
+      const initialUrl = new URL(window.location.href);
       navigationPath(current.current).forEach((entry, depth) => {
-        const url = navigationUrl(entry, new URL(window.location.href));
+        const url = navigationUrl(entry, initialUrl);
         const marker = { foodmapNavigation: 1, depth };
         if (!depth) window.history.replaceState(marker, '', url);
         else window.history.pushState(marker, '', url);
@@ -72,14 +76,21 @@ export function useAppNavigation() {
       const next = readNavigation(new URL(window.location.href));
       current.current = next;
       setState(next);
+      setShowCommunity(window.location.hash === '#community');
     };
+    const syncCommunity = () => setShowCommunity(window.location.hash === '#community');
     window.addEventListener('popstate', pop);
-    return () => window.removeEventListener('popstate', pop);
+    window.addEventListener('hashchange', syncCommunity);
+    return () => {
+      window.removeEventListener('popstate', pop);
+      window.removeEventListener('hashchange', syncCommunity);
+    };
   }, []);
   const commit = useCallback((next: NavigationState, jump = false) => {
     if (JSON.stringify(next) === JSON.stringify(current.current)) return;
     const ancestors = navigationPath(current.current);
     const nextPath = navigationPath(next);
+    const url = navigationUrl(next, new URL(window.location.href));
     if (
       !jump && nextPath.length === ancestors.length &&
       JSON.stringify(nextPath.slice(0, -1)) === JSON.stringify(ancestors.slice(0, -1))
@@ -87,10 +98,11 @@ export function useAppNavigation() {
       window.history.replaceState(
         { foodmapNavigation: 1, depth: nextPath.length - 1, jump: window.history.state?.jump },
         '',
-        navigationUrl(next, new URL(window.location.href)),
+        url,
       );
       current.current = next;
       setState(next);
+      setShowCommunity(url.hash === '#community');
       return;
     }
     const index = ancestors.findIndex((entry) => JSON.stringify(entry) === JSON.stringify(next));
@@ -105,13 +117,22 @@ export function useAppNavigation() {
     window.history.pushState(
       { foodmapNavigation: 1, depth: navigationPath(next).length - 1, jump: jump || window.history.state?.jump },
       '',
-      navigationUrl(next, new URL(window.location.href)),
+      url,
     );
     current.current = next;
     setState(next);
+    setShowCommunity(url.hash === '#community');
   }, []);
   return {
     ...state,
+    showCommunity,
+    setShowCommunity: useCallback((show: boolean) => {
+      const url = new URL(window.location.href);
+      if (show) url.hash = 'community';
+      else if (url.hash === '#community') url.hash = '';
+      window.history.replaceState(window.history.state, '', url);
+      setShowCommunity(show);
+    }, []),
     navigate: useCallback(
       (view: View) => commit({ view, stallId: null, showInfo: false }),
       [commit],

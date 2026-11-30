@@ -2,16 +2,16 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   change,
   communityAvailable,
+  mockLogin,
   request,
   startLogin,
   type Account,
-  type Content,
-  type ContentKind,
   type Favorite,
 } from '../../services/community';
 import { ContentList } from './ContentList';
 import { ContentActions } from './StallCommunity';
 import { WindowEditor } from './WindowProfile';
+import { UiIcon } from '../UiIcon';
 
 const api = '/api/community';
 const anonymous: Account = { user: null, loginAvailable: false, writes: false };
@@ -19,20 +19,46 @@ const anonymous: Account = { user: null, loginAvailable: false, writes: false };
 export function useAccount() {
   const [account, setAccount] = useState(anonymous);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(communityAvailable);
   const [retry, reload] = useState(0);
+  const sessionRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!communityAvailable()) return;
+    const onReturn = (event: PageTransitionEvent) => {
+      if (event.persisted) reload((n) => n + 1);
+    };
+    window.addEventListener('pageshow', onReturn);
+    return () => window.removeEventListener('pageshow', onReturn);
+  }, []);
   useEffect(() => {
     if (!communityAvailable()) return;
     const controller = new AbortController();
+    sessionRequest.current = controller;
+    setLoading(true);
     setError('');
     request<Account>('/auth/session', { signal: controller.signal })
-      .then(setAccount)
+      .then((session) => {
+        if (!controller.signal.aborted) setAccount(session);
+      })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(cause.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [retry]);
-  return { account, reload: () => reload((n) => n + 1), error };
+  async function logout() {
+    await change('/auth/logout', 'POST');
+    sessionRequest.current?.abort();
+    setAccount((session) => ({ ...session, user: null }));
+    setError('');
+    setLoading(false);
+  }
+  return { account, reload: () => reload((n) => n + 1), error, loading, logout };
 }
+
+export type AccountView = 'account' | 'login';
 
 function FavoriteList({
   epoch,
@@ -144,48 +170,64 @@ function AdminWindows({ onPublished }: { onPublished: () => void }) {
 
 export function AccountPanel({
   account,
+  view,
+  onOpen,
+  onClose,
+  sessionLoading,
   sessionError,
   reloadAccount,
+  logoutAccount,
   favoriteEpoch,
   reloadFavorites,
   openFavorite,
   onPublished,
+  onContentChange,
+  stallName,
 }: {
   account: Account;
+  view: AccountView | null;
+  onOpen: () => void;
+  onClose: () => void;
+  sessionLoading: boolean;
   sessionError: string;
   reloadAccount: () => void;
+  logoutAccount: () => Promise<void>;
   favoriteEpoch: number;
   reloadFavorites: () => void;
   openFavorite: (favorite: Favorite) => void;
   onPublished: () => void;
+  onContentChange: () => void;
+  stallName: (id: string) => string | undefined;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<'favorites' | 'mine' | 'review' | 'windows'>('favorites');
-  const [kind, setKind] = useState<ContentKind>('comments');
+  const [tab, setTab] = useState<'favorites' | 'mine' | 'windows'>('favorites');
   const [version, setVersion] = useState(0);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nickname, setNickname] = useState('');
   const [busy, setBusy] = useState(false);
-  const staff = account.user?.role === 'admin' || account.user?.role === 'moderator';
-  const refresh = () => setVersion((n) => n + 1);
-  function open() {
-    if (!account.user && account.loginAvailable) {
-      startLogin();
+  const refresh = () => {
+    setVersion((n) => n + 1);
+    onContentChange();
+  };
+  useEffect(() => {
+    if (!view) {
+      dialog.current?.close();
       return;
     }
-    setNickname(account.user?.nickname ?? '');
-    setNotice('');
+    setNotice(null);
     setTab('favorites');
-    reloadFavorites();
-    dialog.current?.showModal();
-  }
+    if (!dialog.current?.open) dialog.current?.showModal();
+  }, [view]);
+  useEffect(() => {
+    setNickname(account.user?.nickname ?? '');
+  }, [view, account.user?.nickname]);
   async function perform(action: () => Promise<void>) {
     setBusy(true);
-    setNotice('');
+    setNotice(null);
     try {
       await action();
     } catch (error) {
-      setNotice((error as Error).message);
+      setNotice({ text: (error as Error).message, error: true });
     } finally {
       setBusy(false);
     }
@@ -195,172 +237,134 @@ export function AccountPanel({
     void perform(async () => {
       await change(`${api}/account`, 'PATCH', { nickname });
       reloadAccount();
-      setNotice('昵称已保存。');
-    });
-  }
-  function moderate(item: Content, status: string, takeDown = false) {
-    void perform(async () => {
-      await change(`${api}/review/${kind}/${item.id}`, 'PATCH', {
-        status,
-        revision: item.revision,
-        ...(takeDown ? { remove: true } : {}),
-      });
-      refresh();
-      setNotice('审核结果已保存。');
+      setNotice({ text: '昵称已保存。' });
     });
   }
   function logout() {
     void perform(async () => {
-      await change('/auth/logout', 'POST');
-      dialog.current?.close();
-      reloadAccount();
+      await logoutAccount();
+      onClose();
     });
   }
   return (
     <div className="header-account">
-      <button className="account-entry" onClick={open}>
-        {account.user?.nickname || '登录'}
+      <button className="account-entry" aria-haspopup="dialog" onClick={onOpen}>
+        <UiIcon name="user" size={16} />
+        <span>{account.user?.nickname || '登录'}</span>
       </button>
       <dialog
         ref={dialog}
-        className="foodmap-dialog"
+        className={`foodmap-dialog${account.user ? '' : ' login-dialog'}`}
         aria-labelledby="account-title"
+        onClose={() => {
+          if (!dialog.current?.open) onClose();
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') event.stopPropagation();
         }}
       >
         <div className="community-buttons dialog-heading">
-          <h2 id="account-title">{account.user ? '我的食光' : '登录'}</h2>
-          <button onClick={() => dialog.current?.close()}>关闭</button>
+          <h2 id="account-title">
+            {account.user ? '我的食光' : mockLogin ? '模拟登录' : '校园账号登录'}
+          </h2>
+          <button type="button" aria-label="关闭账号面板" onClick={onClose}>
+            <UiIcon name="close" size={18} />
+          </button>
         </div>
-        {account.user ? (
-          <>
-            <form onSubmit={save} className="community-buttons">
-              <label>
-                昵称{' '}
-                <input
-                  value={nickname}
-                  onChange={(e) => setNickname(e.target.value)}
-                  maxLength={80}
-                  required
-                />
-              </label>
-              {account.writes && <button disabled={busy}>保存</button>}
-              <button type="button" disabled={busy} onClick={logout}>
-                退出
-              </button>
-            </form>
-            <div className="community-buttons">
-              <button aria-pressed={tab === 'favorites'} onClick={() => setTab('favorites')}>
-                收藏
-              </button>
-              <button
-                aria-pressed={tab === 'mine'}
-                onClick={() => {
-                  setTab('mine');
-                  setKind('comments');
-                }}
-              >
-                我的审核结果
-              </button>
-              {staff && (
-                <button
-                  aria-pressed={tab === 'review'}
-                  onClick={() => {
-                    setTab('review');
-                    setKind('comments');
+        {view &&
+          (account.user ? (
+            <>
+              <form onSubmit={save} className="account-settings">
+                <label>
+                  昵称{' '}
+                  <input
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    maxLength={80}
+                    required
+                  />
+                </label>
+                {account.writes && <button disabled={busy}>保存</button>}
+                <button type="button" disabled={busy} onClick={logout}>
+                  退出登录
+                </button>
+              </form>
+              <div className="community-buttons account-nav">
+                <button aria-pressed={tab === 'favorites'} onClick={() => setTab('favorites')}>
+                  收藏
+                </button>
+                <button aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>
+                  我的评论
+                </button>
+                {account.user.role === 'admin' && account.writes && (
+                  <button aria-pressed={tab === 'windows'} onClick={() => setTab('windows')}>
+                    窗口维护
+                  </button>
+                )}
+              </div>
+              {tab === 'favorites' ? (
+                <FavoriteList
+                  epoch={favoriteEpoch}
+                  reload={reloadFavorites}
+                  choose={(row) => {
+                    onClose();
+                    openFavorite(row);
                   }}
-                >
-                  审核
-                </button>
+                />
+              ) : tab === 'windows' ? (
+                <AdminWindows onPublished={onPublished} />
+              ) : (
+                <ContentList
+                  key={version}
+                  path={`${api}/mine/comments`}
+                  kind="comments"
+                  stallName={stallName}
+                  empty="还没有发表过评论。"
+                  actions={(item) => (
+                    <ContentActions item={item} account={account} refresh={refresh} />
+                  )}
+                />
               )}
-              {account.user.role === 'admin' && account.writes && (
-                <button aria-pressed={tab === 'windows'} onClick={() => setTab('windows')}>
-                  窗口维护
-                </button>
+            </>
+          ) : (
+            <div className="login-content">
+              {sessionLoading ? (
+                <p role="status">正在检查登录状态…</p>
+              ) : sessionError ? (
+                <>
+                  <p className="community-error" role="alert">
+                    {sessionError}
+                  </p>
+                  <button onClick={reloadAccount}>重试</button>
+                </>
+              ) : account.loginAvailable ? (
+                <>
+                  <p>
+                    {mockLogin ? '使用本地测试账号「仙林体验员」。' : '使用南京大学统一身份认证。'}
+                  </p>
+                  {view === 'login' && <p>登录后可回到这个窗口，继续编辑评论草稿。</p>}
+                  <button
+                    className="community-primary"
+                    disabled={busy}
+                    onClick={() => void perform(startLogin)}
+                  >
+                    {busy ? '正在登录…' : mockLogin ? '使用测试账号登录' : '前往统一身份认证'}
+                    <UiIcon name="arrow-right" size={16} />
+                  </button>
+                </>
+              ) : (
+                <p>校园账号登录暂未开放。</p>
               )}
             </div>
-            {tab === 'favorites' ? (
-              <FavoriteList
-                epoch={favoriteEpoch}
-                reload={reloadFavorites}
-                choose={(row) => {
-                  dialog.current?.close();
-                  openFavorite(row);
-                }}
-              />
-            ) : tab === 'windows' ? (
-              <AdminWindows onPublished={onPublished} />
-            ) : (
-              <>
-                <div className="community-buttons">
-                  <button aria-pressed={kind === 'comments'} onClick={() => setKind('comments')}>
-                    评论
-                  </button>
-                  <button aria-pressed={kind === 'images'} onClick={() => setKind('images')}>
-                    图片
-                  </button>
-                  <button aria-pressed={kind === 'reports'} onClick={() => setKind('reports')}>
-                    举报
-                  </button>
-                </div>
-                <ContentList
-                  key={`${tab}:${kind}:${version}`}
-                  path={`${api}/${tab}/${kind}`}
-                  kind={kind}
-                  refresh={version}
-                  empty={tab === 'review' ? '暂无待处理内容。' : '暂无记录。'}
-                  actions={(item) =>
-                    account.writes &&
-                    (tab === 'review' ? (
-                      <div className="community-buttons">
-                        <button
-                          disabled={busy}
-                          onClick={() =>
-                            moderate(item, kind === 'reports' ? 'resolved' : 'approved')
-                          }
-                        >
-                          {kind === 'reports' ? '标记已处理' : '公开'}
-                        </button>
-                        <button
-                          disabled={busy}
-                          onClick={() =>
-                            moderate(item, kind === 'reports' ? 'dismissed' : 'rejected')
-                          }
-                        >
-                          {kind === 'reports' ? '不予处理' : '驳回'}
-                        </button>
-                        {kind === 'reports' && (
-                          <button disabled={busy} onClick={() => moderate(item, 'resolved', true)}>
-                            撤下并处理
-                          </button>
-                        )}
-                      </div>
-                    ) : (
-                      kind !== 'reports' && (
-                        <ContentActions
-                          item={item}
-                          kind={kind}
-                          account={account}
-                          own
-                          refresh={refresh}
-                        />
-                      )
-                    ))
-                  }
-                />
-              </>
-            )}
-          </>
-        ) : (
-          <p>
-            {sessionError ||
-              (account.loginAvailable ? '使用南京大学统一身份认证。' : '校园账号登录暂未开放。')}
-            {sessionError && <button onClick={reloadAccount}>重试</button>}
-            {account.loginAvailable && <button onClick={startLogin}>前往登录</button>}
+          ))}
+        {notice && (
+          <p
+            className={notice.error ? 'community-error' : 'community-notice'}
+            role={notice.error ? 'alert' : 'status'}
+          >
+            {notice.text}
           </p>
         )}
-        {notice && <p role="status">{notice}</p>}
       </dialog>
     </div>
   );

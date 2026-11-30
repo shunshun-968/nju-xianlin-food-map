@@ -7,26 +7,28 @@ import {
   type Page,
 } from '../../services/community';
 
-export const statusLabels: Record<string, string> = {
-  pending: '待审核',
-  approved: '已公开',
-  rejected: '未通过',
-  open: '待处理',
-  resolved: '已处理',
-  dismissed: '不予处理',
-};
+const dateFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+});
 
 export function ContentList({
   path,
   kind,
-  refresh,
   empty,
+  label,
+  stallName,
+  single = false,
   actions,
 }: {
   path: string;
   kind: ContentKind;
-  refresh: number;
   empty: string;
+  label?: string;
+  stallName?: (id: string) => string | undefined;
+  single?: boolean;
   actions?: (item: Content) => ReactNode;
 }) {
   const [result, setResult] = useState<Page<Content> | null>(null);
@@ -39,11 +41,17 @@ export function ContentList({
     const query = cursor ? `?${new URLSearchParams({ before: cursor })}` : '';
     setLoading(true);
     setFailure('');
-    request<Page<Content>>(`${path}${query}`, { signal: controller.signal })
-      .then((data) =>
-        setResult((prior) =>
-          cursor && prior ? { items: [...prior.items, ...data.items], next: data.next } : data,
-        ),
+    const options = { signal: controller.signal };
+    const load = single
+      ? request<Content>(path, options).then((item) => ({ items: [item], next: null }))
+      : request<Page<Content>>(`${path}${query}`, options);
+    load
+      .then(
+        (data) =>
+          !controller.signal.aborted &&
+          setResult((prior) =>
+            cursor && prior ? { items: [...prior.items, ...data.items], next: data.next } : data,
+          ),
       )
       .catch((error) => {
         if (!controller.signal.aborted) setFailure(error.message);
@@ -52,38 +60,58 @@ export function ContentList({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [path, refresh, retry, cursor]);
+  }, [path, retry, cursor, single]);
 
   return (
-    <div aria-busy={loading} className="community-feed">
+    <div
+      aria-busy={loading}
+      className={`community-feed community-feed-${kind}`}
+      role={label ? 'group' : undefined}
+      aria-label={label}
+    >
       {result?.items.map((item) => (
         <article key={item.id} className="community-item">
-          {item.nickname && <strong>{item.nickname}</strong>}
-          {item.status && <small>{statusLabels[item.status] ?? item.status}</small>}
-          {item.stallId && <small>{item.stallId}</small>}
-          {item.body && <p>{item.body}</p>}
+          <header className="community-item-header">
+            {item.nickname && <strong>{item.nickname}</strong>}
+            {item.stallId && <strong>{stallName?.(item.stallId) || item.stallId}</strong>}
+            {item.status && item.status !== 'approved' && (
+              <span className="community-badge">未公开</span>
+            )}
+            {item.createdAt && (
+              <time dateTime={item.createdAt}>{dateFormat.format(new Date(item.createdAt))}</time>
+            )}
+          </header>
+          {item.body && <p className="community-item-body">{item.body}</p>}
           {kind === 'images' && (
             <a href={imageUrl(item.id)} target="_blank" rel="noreferrer">
               <img loading="lazy" src={imageUrl(item.id)} alt="窗口用户图片" />
             </a>
           )}
-          {item.imageId && (
-            <a href={imageUrl(item.imageId)} target="_blank" rel="noreferrer">
-              查看被举报图片
-            </a>
+          {!!item.images?.length && (
+            <div className="comment-images">
+              {item.images.map((photo, index) => (
+                <a key={photo.id} href={imageUrl(photo.id)} target="_blank" rel="noreferrer">
+                  <img
+                    loading="lazy"
+                    src={imageUrl(photo.id)}
+                    alt={`评论配图 ${index + 1}`}
+                    width={photo.width}
+                    height={photo.height}
+                  />
+                </a>
+              ))}
+            </div>
           )}
-          {item.commentId && <small>被举报评论编号 {item.commentId}</small>}
-          {item.reportedBody && <blockquote>{item.reportedBody}</blockquote>}
           {actions?.(item)}
         </article>
       ))}
       {loading && <p role="status">加载中…</p>}
       {!loading && failure && (
-        <p role="alert">
+        <p className="community-error" role="alert">
           {failure} <button onClick={() => retryNow((n) => n + 1)}>重试</button>
         </p>
       )}
-      {!loading && !failure && !result?.items.length && <p>{empty}</p>}
+      {!loading && !failure && !result?.items.length && <p className="community-empty">{empty}</p>}
       {!loading && !failure && result?.next && (
         <button onClick={() => setCursor(result.next)}>加载更多</button>
       )}

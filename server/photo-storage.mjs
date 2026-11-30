@@ -3,9 +3,9 @@ import { mkdir, open, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import sharp from 'sharp';
-import { fail, readBytes } from './http.mjs';
+import { fail } from './http.mjs';
 
-const limit = 8 * 1024 * 1024;
+export const photoByteLimit = 8 * 1024 * 1024;
 const allowed = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const maxPixels = 16_000_000;
 
@@ -25,13 +25,14 @@ export function createPhotoStorage(directory) {
   };
   let processing = 0;
   return {
-    async save(req) {
-      const contentType = req.headers['content-type'];
+    async save(photo) {
+      const contentType = photo.type;
       if (!allowed.has(contentType)) throw fail(415, 'UNSUPPORTED_IMAGE');
+      if (photo.size > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
       if (processing >= 3) throw fail(429, 'UPLOAD_BUSY');
       processing++;
       try {
-        const input = await readBytes(req, limit);
+        const input = Buffer.from(await photo.arrayBuffer());
         const kind = format(input);
         if (!kind || `image/${kind}` !== contentType) throw fail(415, 'UNSUPPORTED_IMAGE');
         let converted;
@@ -56,7 +57,7 @@ export function createPhotoStorage(directory) {
           throw fail(422, 'INVALID_IMAGE');
         }
         const { data, info } = converted;
-        if (data.length > limit) throw fail(413, 'BODY_TOO_LARGE');
+        if (data.length > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
         const id = randomUUID();
         const key = `user/${id}.webp`;
         await mkdir(join(root, 'user'), { recursive: true, mode: 0o700 });

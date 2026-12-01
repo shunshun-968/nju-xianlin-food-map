@@ -247,11 +247,13 @@ test('reordering frontage-driven shop lists does not move selections or split a 
 test('reference links retain valid photo numbers and the photographed traditional lettering', () => {
   for (const face of ninthCanteenFaces) {
     assert.ok(face.sourcePhotoNumbers.length > 0);
-    assert.ok(
-      face.sourcePhotoNumbers.every(
-        (number) => Number.isInteger(number) && number >= 1 && number <= 15,
-      ),
-    );
+    if (face.shopId === 'seafood-hotpot') assert.deepEqual(face.sourcePhotoNumbers, [0]);
+    else
+      assert.ok(
+        face.sourcePhotoNumbers.every(
+          (number) => Number.isInteger(number) && number >= 1 && number <= 15,
+        ),
+      );
     assert.ok(face.sourcePhotoNumbers.includes(face.photoNumber));
   }
   assert.equal(stallFor('jimingtangbao').name, '雞鳴湯包');

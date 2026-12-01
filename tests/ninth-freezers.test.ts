@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { addNinthSeafoodFreezers } from '../src/components/ninth-canteen-freezers';
+import { addNinthKingCrabFreezer } from '../src/components/ninth-canteen-freezers';
 import { createCanteenModel } from '../src/components/FourthCanteenModel';
 import { ninthCanteenSpec } from '../src/data/indoor-canteens';
 import { ninthCanteenStalls } from '../src/data/ninth-canteen';
@@ -28,7 +28,7 @@ function visible(object: THREE.Object3D) {
   return true;
 }
 
-test('seafood refrigeration preserves a visible crab display and shared shop interaction', async (t) => {
+test('the chicken shop preserves a visible historical crab display and shared shop interaction', async (t) => {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   // Only canvas drawing is stubbed. Bounds, instancing, materials and visibility use Three.js.
   // Omitting createElementNS prevents TextureLoader from doing browser image IO in Node.
@@ -69,69 +69,59 @@ test('seafood refrigeration preserves a visible crab display and shared shop int
   };
   try {
     const fixture = new THREE.Group();
-    addNinthSeafoodFreezers(fixture, 5.6, 'test-seafood-shop');
+    addNinthKingCrabFreezer(fixture, { x: -3.48, z: 1.02 }, 'test-chicken-shop');
     fixture.updateMatrixWorld(true);
     remember(fixture);
-    const cabinet = fixture.getObjectByName('seafood-refrigerated-cabinet')!;
     const chest = fixture.getObjectByName('king-crab-freezer')!;
     const specimen = fixture.getObjectByName('king-crab-specimen')!;
     const lid = fixture.getObjectByName('crab-freezer-clear-lid') as THREE.Mesh;
     const ice = fixture.getObjectByName('crab-freezer-ice') as THREE.InstancedMesh;
     const spines = fixture.getObjectByName('king-crab-shell-and-leg-spines') as THREE.InstancedMesh;
-    assert.ok(cabinet && chest && specimen && lid && ice && spines);
+    assert.ok(chest && specimen && lid && ice && spines);
 
-    await t.test(
-      'the main cabinet is metal with clear doors, and the crab sits inside its clear chest',
-      () => {
-        const body = cabinet.getObjectByName('freezer-insulated-base') as THREE.Mesh;
-        assert.ok((body.material as THREE.MeshStandardMaterial).metalness > 0.4);
-        const doors = allMeshes(cabinet).filter((object) => object.name === 'freezer-glass-door');
-        assert.equal(doors.length, 2);
-        for (const pane of [...doors, lid]) {
-          const material = pane.material as THREE.MeshPhysicalMaterial;
-          assert.ok(material.transparent && material.opacity < 0.25);
-          assert.equal(
-            material.depthWrite,
-            false,
-            'Glass must not hide details behind its surface',
-          );
-        }
-        const crabBounds = new THREE.Box3().setFromObject(specimen, true);
-        const lidBounds = new THREE.Box3().setFromObject(lid, true);
-        const linerBounds = new THREE.Box3().setFromObject(
-          chest.getObjectByName('crab-freezer-liner')!,
-          true,
-        );
-        const iceBounds = new THREE.Box3().setFromObject(ice, true);
-        assert.ok(crabBounds.min.y > linerBounds.max.y);
-        assert.ok(crabBounds.max.y < lidBounds.min.y);
-        for (const axis of ['x', 'z'] as const) {
-          assert.ok(crabBounds.min[axis] > lidBounds.min[axis]);
-          assert.ok(crabBounds.max[axis] < lidBounds.max[axis]);
-        }
-        assert.ok(iceBounds.getCenter(new THREE.Vector3()).y < crabBounds.min.y);
-        const shellBounds = new THREE.Box3().setFromObject(
-          specimen.getObjectByName('king-crab-carapace')!,
-          true,
-        );
-        assert.ok(
-          iceBounds.max.y < shellBounds.min.y,
-          'Ice stays under the shell; feet can nestle into it',
-        );
-        const viewOrigin = chest.localToWorld(new THREE.Vector3(0.018, 2, 0.015));
-        const ray = new THREE.Raycaster(viewOrigin, new THREE.Vector3(0, -1, 0));
-        const hits = ray.intersectObject(chest, true);
-        assert.ok(hits.some((hit) => hit.object === lid));
-        const firstOpaque = hits.find((hit) => {
-          const material = (hit.object as THREE.Mesh).material as THREE.Material;
-          return !material.transparent || material.opacity >= 0.95;
-        });
-        assert.ok(
-          firstOpaque && inside(firstOpaque.object, specimen),
-          'No solid lid or cabinet box blocks a close top view of the crab',
-        );
-      },
-    );
+    await t.test('the crab remains visible inside the clear chest', () => {
+      const front = chest.getObjectByName('crab-freezer-front-glass') as THREE.Mesh;
+      assert.ok(front);
+      for (const pane of [front, lid]) {
+        const material = pane.material as THREE.MeshPhysicalMaterial;
+        assert.ok(material.transparent && material.opacity < 0.25);
+        assert.equal(material.depthWrite, false, 'Glass must not hide details behind its surface');
+      }
+      const crabBounds = new THREE.Box3().setFromObject(specimen, true);
+      const lidBounds = new THREE.Box3().setFromObject(lid, true);
+      const linerBounds = new THREE.Box3().setFromObject(
+        chest.getObjectByName('crab-freezer-liner')!,
+        true,
+      );
+      const iceBounds = new THREE.Box3().setFromObject(ice, true);
+      assert.ok(crabBounds.min.y > linerBounds.max.y);
+      assert.ok(crabBounds.max.y < lidBounds.min.y);
+      for (const axis of ['x', 'z'] as const) {
+        assert.ok(crabBounds.min[axis] > lidBounds.min[axis]);
+        assert.ok(crabBounds.max[axis] < lidBounds.max[axis]);
+      }
+      assert.ok(iceBounds.getCenter(new THREE.Vector3()).y < crabBounds.min.y);
+      const shellBounds = new THREE.Box3().setFromObject(
+        specimen.getObjectByName('king-crab-carapace')!,
+        true,
+      );
+      assert.ok(
+        iceBounds.max.y < shellBounds.min.y,
+        'Ice stays under the shell; feet can nestle into it',
+      );
+      const viewOrigin = chest.localToWorld(new THREE.Vector3(0.018, 2, 0.015));
+      const ray = new THREE.Raycaster(viewOrigin, new THREE.Vector3(0, -1, 0));
+      const hits = ray.intersectObject(chest, true);
+      assert.ok(hits.some((hit) => hit.object === lid));
+      const firstOpaque = hits.find((hit) => {
+        const material = (hit.object as THREE.Mesh).material as THREE.Material;
+        return !material.transparent || material.opacity >= 0.95;
+      });
+      assert.ok(
+        firstOpaque && inside(firstOpaque.object, specimen),
+        'No solid lid or cabinet box blocks a close top view of the crab',
+      );
+    });
 
     await t.test(
       'the supplied square artwork is a packaged asset and retains its proportions',
@@ -194,36 +184,39 @@ test('seafood refrigeration preserves a visible crab display and shared shop int
     );
 
     await t.test(
-      'both views retain the freezer display without creating an extra selectable shop',
+      'both views retain the crab outside the storefront and show the restored wood cooler',
       () => {
         const model = createCanteenModel(ninthCanteenSpec);
         remember(model.group);
         const root = model.group;
-        const freezer = root.getObjectByName('ninth-seafood-freezers')!;
-        assert.ok(freezer);
+        const freezer = root.getObjectByName('king-crab-freezer')!;
+        const counter = root.getObjectByName('ninth-chicken-service-counter')!;
+        const cooler = root.getObjectByName('ninth-chicken-wood-cooler')!;
+        assert.ok(freezer?.userData.historicalDisplay && counter && cooler);
+        assert.ok(cooler.getObjectByName('ninth-chicken-wood-cabinet-front') instanceof THREE.Mesh);
+        cooler.traverse((object) => assert.ok(!(object instanceof THREE.Light)));
+        assert.equal(root.getObjectByName('seafood-refrigerated-cabinet'), undefined);
+        assert.ok(root.getObjectByName('ninth-chicken-menu-stand'));
+        assert.ok(root.getObjectByName('ninth-chicken-pot-strip'));
+        assert.equal(
+          root.getObjectByName('ninth-signage-seafood-hotpot')?.userData.signText,
+          '刘记德大火锅鸡 · 草本鸡煲',
+        );
+        const stall = ninthCanteenStalls.find((row) => row.id === 'v-891-f3-seafood-hotpot-w1')!;
+        assert.equal(stall.category, '火锅鸡、草本鸡煲');
         root.updateMatrixWorld(true);
-        const mainBounds = new THREE.Box3().setFromObject(
-          root.getObjectByName('seafood-refrigerated-cabinet')!,
-          true,
-        );
-        const crabBounds = new THREE.Box3().setFromObject(
-          root.getObjectByName('king-crab-freezer')!,
-          true,
-        );
-        // North is -Z. The little chest shares the frontage, not the aisle in front.
+        const mainBounds = new THREE.Box3().setFromObject(counter, true);
+        const coolerBounds = new THREE.Box3().setFromObject(cooler, true);
+        const crabBounds = new THREE.Box3().setFromObject(freezer, true);
+        const northEdge = stall.position.z - stall.position.width / 2;
+        const stage = ninthCanteenSpec.stage;
         assert.ok(
-          crabBounds.max.z < mainBounds.min.z,
-          'Crab freezer is north of the large cabinet',
+          crabBounds.max.z < northEdge,
+          'The entire crab display is left of the storefront',
         );
-        assert.ok(
-          Math.abs(crabBounds.min.x - mainBounds.min.x) < 0.15,
-          'Their front edges align in one row',
-        );
-        assert.ok(
-          crabBounds.min.x > -18.2 && crabBounds.max.x < -16.7,
-          'Chest stays inside the serving frontage',
-        );
-        const contents = allMeshes(freezer);
+        assert.ok(crabBounds.min.z > stage.z - stage.depth / 2, 'The display stays on the floor');
+        assert.ok(coolerBounds.min.z > northEdge && coolerBounds.max.z < mainBounds.min.z);
+        const contents = [...allMeshes(freezer), ...allMeshes(cooler)];
         const expected = ninthCanteenStalls.map((stall) => stall.id).sort();
         assert.equal(expected.length, 11);
         for (const mode of ['3d', 'plan', '3d'] as const) {

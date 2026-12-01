@@ -4,6 +4,10 @@ import type { FourthCanteenFace } from './fourth-canteen';
 // Confirmed by the owner: third floor; each shop is one continuous serving area.
 // North is -Z, east is +X. Dimensions are proportional, not a measured survey.
 export const NINTH_CANTEEN_FLOOR_ID = 'v-891-f3';
+// Keep the original slot key so saved links and community records still resolve.
+export const NINTH_CHICKEN_SHOP_ID = 'seafood-hotpot';
+export const NINTH_CHICKEN_SHOP_NAME = '刘记德大火锅鸡';
+export const NINTH_CHICKEN_SHOP_OFFERING = '草本鸡煲';
 export const NINTH_LAYOUT = {
   frontOffset: 1,
   kitchenDepth: 8.6,
@@ -177,17 +181,17 @@ export const ninthCanteenFaces: NinthCanteenFace[] = [
     sourcePhotoNumbers: [9],
   }),
   frontage({
-    shopId: 'seafood-hotpot',
-    name: '渔船海鲜 · 自选老火锅',
-    food: '海鲜、自选火锅',
+    shopId: NINTH_CHICKEN_SHOP_ID,
+    name: `${NINTH_CHICKEN_SHOP_NAME} · ${NINTH_CHICKEN_SHOP_OFFERING}`,
+    food: `火锅鸡、${NINTH_CHICKEN_SHOP_OFFERING}`,
     x: -17,
     z: -16.5,
     width: 5,
     depth: 6,
     rotationY: -Math.PI / 2,
-    color: '#695146',
+    color: '#e28150',
     role: 'counter',
-    sourcePhotoNumbers: [10],
+    sourcePhotoNumbers: [0],
   }),
   // Facing north: the order in a front-facing photo is reversed relative to the plan.
   frontage({

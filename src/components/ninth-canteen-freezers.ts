@@ -1,31 +1,25 @@
 import * as THREE from 'three';
 import { prepareImages } from '../lib/image-assets';
 import { loadModelTexture } from '../lib/model-texture-loader';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createKingCrab } from './ninth-canteen-king-crab';
 
 // The owner explicitly supplied this crab-themed artwork for the freezer.
 // Preserve its original pixels/aspect; it is separate from the official university crest.
 const crabArtwork = new URL('../assets/ninth-canteen/king-crab-emblem.png', import.meta.url).href;
-export function prepareNinthFreezerAssets() { return prepareImages([crabArtwork]); }
+export function prepareNinthFreezerAssets() {
+  return prepareImages([crabArtwork]);
+}
 
-/** Photo 10 refrigerated cabinet + owner's requested historical king-crab display.
- * Local +Z faces the aisle. Both units share one row INSIDE the same storefront.
- * This west-facing storefront maps local -X to geographic north: the crab chest goes there.
- */
-export function addNinthSeafoodFreezers(parent: THREE.Group, width: number, stallId: string) {
-  const root = new THREE.Group();
-  root.name = 'ninth-seafood-freezers';
-  parent.add(root);
+/** Historical display positioned independently of the active food counter. */
+export function addNinthKingCrabFreezer(
+  parent: THREE.Group,
+  position: { x: number; z: number },
+  stallId: string,
+) {
   const steel = new THREE.MeshStandardMaterial({
     color: '#b9c5c1',
     metalness: 0.62,
     roughness: 0.28,
-  });
-  const trim = new THREE.MeshStandardMaterial({
-    color: '#d1be94',
-    metalness: 0.52,
-    roughness: 0.3,
   });
   const white = new THREE.MeshStandardMaterial({
     color: '#e6eae1',
@@ -122,89 +116,11 @@ export function addNinthSeafoodFreezers(parent: THREE.Group, width: number, stal
     box(p, steel, x, 0.23, z, 0.055, 0.12, 0.07);
   }
 
-  const cabinet = new THREE.Group();
-  cabinet.name = 'seafood-refrigerated-cabinet';
-  root.add(cabinet);
-  const w = width - 2;
-  cabinet.position.x = 0.94;
-  // Cabinet rests on casters, with metal doors and compressor grilles rather than a wooden counter.
-  box(cabinet, dark, 0, 0.29, 0.36, w, 0.12, 1.3);
-  mesh(
-    cabinet,
-    new RoundedBoxGeometry(w, 0.58, 1.25, 2, 0.035),
-    steel,
-    0,
-    0.58,
-    0.36,
-    'freezer-insulated-base',
-  );
-  for (const x of [-w * 0.4, w * 0.4]) {
-    for (const z of [-0.08, 0.83]) wheel(cabinet, x, z);
-    box(cabinet, white, x, 0.51, 1.0, 0.25, 0.24, 0.035);
-    box(cabinet, dark, x, 0.54, 1.023, 0.1, 0.04, 0.02);
-  }
-  vent(cabinet, 0, 0.51, 1.003, w * 0.62, 0.32);
-  box(cabinet, steel, 0, 1.56, -0.24, w, 1.46, 0.09);
-  for (const x of [-w / 2 + 0.04, w / 2 - 0.04]) {
-    box(cabinet, steel, x, 1.55, 0.38, 0.07, 1.5, 1.3);
-    box(cabinet, trim, x, 1.56, 1.045, 0.045, 1.56, 0.055);
-  }
-  const foodColors = ['#a6b958', '#ddd1a9', '#bb8664', '#efdec2'];
-  const foodMaterials = foodColors.map(
-    (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.72 }),
-  );
-  const tray = new THREE.MeshStandardMaterial({ color: '#de843d', roughness: 0.4 });
-  const foodGeometry = new THREE.SphereGeometry(1, 8, 6);
-  for (let shelf = 0; shelf < 3; shelf++) {
-    const y = 0.91 + shelf * 0.4;
-    box(cabinet, white, 0, y, 0.4, w - 0.14, 0.045, 1.13);
-    box(cabinet, steel, 0, y + 0.025, 0.96, w - 0.12, 0.065, 0.04);
-    box(cabinet, coldLight, 0, y + 0.31, -0.12, w - 0.18, 0.023, 0.04).castShadow = false;
-    const columns = Math.max(3, Math.round((w - 0.2) / 0.56));
-    for (let cell = 0; cell < columns; cell++) {
-      const x = -w / 2 + 0.36 + (cell * (w - 0.72)) / (columns - 1);
-      box(cabinet, tray, x, y + 0.08, 0.55, 0.45, 0.11, 0.46);
-      for (let n = 0; n < 5; n++) {
-        const piece = mesh(
-          cabinet,
-          foodGeometry,
-          foodMaterials[(cell + shelf) % foodMaterials.length],
-          x - 0.15 + n * 0.075,
-          y + 0.15,
-          0.54,
-        );
-        piece.scale.set(0.06, 0.04, 0.14);
-      }
-    }
-  }
-  box(cabinet, trim, 0, 2.27, 0.4, w, 0.11, 1.3);
-  for (const y of [0.83, 2.22]) {
-    box(cabinet, trim, 0, y, 1.055, w, 0.16, 0.07);
-    label(cabinet, '食品安全   出柜不退', 0, y, 1.094, w - 0.3, 0.125);
-  }
-  // Separate glazed doors and handles leave the chilled shelves visible at close zoom.
-  for (const side of [-1, 1]) {
-    const pane = mesh(
-      cabinet,
-      new THREE.PlaneGeometry(w / 2 - 0.045, 1.24),
-      glass,
-      (side * w) / 4,
-      1.53,
-      1.076,
-      'freezer-glass-door',
-    );
-    pane.castShadow = false;
-    box(cabinet, steel, side * 0.055, 1.53, 1.1, 0.024, 0.29, 0.035);
-  }
-  label(cabinet, '冷藏', w * 0.32, 0.54, 1.04, 0.23, 0.1, '#a8ebea', '#253f43');
-  const highlight = box(cabinet, steel.clone(), 0, 0.87, 1.115, w - 0.18, 0.025, 0.06);
-  highlight.userData = { kind: 'stall', id: stallId, baseColor: '#b9c5c1' };
-
   const chest = new THREE.Group();
   chest.name = 'king-crab-freezer';
-  chest.position.set(-width / 2 + 0.93, 0, 0.48);
+  chest.position.set(position.x, 0, position.z);
   chest.userData.historicalDisplay = true;
-  root.add(chest);
+  parent.add(chest);
   const cw = 1.78,
     cd = 1.2;
   const inner = new THREE.MeshStandardMaterial({
@@ -274,9 +190,6 @@ export function addNinthSeafoodFreezers(parent: THREE.Group, width: number, stal
   crab.name = 'king-crab-specimen';
   crab.position.y = 0.92;
   chest.add(crab);
-  const cabinetFill = new THREE.PointLight('#e7f9ff', 7, 4, 2);
-  cabinetFill.position.set(0, 2.03, 0.78);
-  cabinet.add(cabinetFill);
   const chestFill = new THREE.PointLight('#e9f8ff', 1.6, 2.4, 2);
   chestFill.position.set(0, 1.6, 0.15);
   chest.add(chestFill);

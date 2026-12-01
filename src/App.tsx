@@ -858,7 +858,9 @@ export default function App() {
               )}
               <div id="window-profile-section" hidden={showCommunity && communityAvailable()}>
               {stall.profile ? <WindowProfile key={stall.id} stall={stall} /> : <>
-              {communityAvailable() && <small>{isModeledFloor || isSingleWindowVenue ? '初始采集资料 · 待核实' : '示例资料'}</small>}
+              {communityEnabled && indoorCanteen?.style !== 'ninth' && (
+                <small>{isModeledFloor || isSingleWindowVenue ? '初始采集资料 · 待核实' : '示例资料'}</small>
+              )}
               {isNinanHut && <NinanHutDetails meal={ninanMeal} onMealChange={changeNinanMeal} />}
               {isSouthCart && (
                 <>
@@ -904,12 +906,6 @@ export default function App() {
                 <div className="ninth-stall-info">
                   <span className="tiny-tag">主营品类</span>
                   <p>{stall.category}</p>
-                  {stall.id.includes('yue-qing-he') && <p>南面与西面是同一家店的连续转角柜台。</p>}
-                  {stall.id.includes('roujiamo') && <p>从门面进入内凹区域，点餐柜台位于里面。</p>}
-                  {stall.id.includes('pizza-hut') && (
-                    <p>玻璃门面与相邻 Pizza Hut 红色装饰墙属于同一家店。</p>
-                  )}
-                  <small>牌坊文字依实拍保留，具体菜单与价格待补充。</small>
                 </div>
               )}
               {hasOfferings && (

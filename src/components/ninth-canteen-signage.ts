@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {
+  NINTH_CHICKEN_SHOP_ID,
+  NINTH_CHICKEN_SHOP_NAME,
+  NINTH_CHICKEN_SHOP_OFFERING,
+} from '../data/ninth-canteen';
 
 export type NinthCanteenSignageOptions = {
   shopId: string;
@@ -150,12 +155,26 @@ function signStyle(shopId: string, name: string, wall: boolean): SignStyle {
           run('烧烤·特色烤鱼', '#35382e', { x: 0.8, size: 0.32, span: 0.33 }),
         ],
       };
-    case 'seafood-hotpot':
+    case NINTH_CHICKEN_SHOP_ID:
       return {
-        background: '#352827',
-        edge: '#252521',
-        light: '#fff4e2',
-        runs: [run('渔船海鲜 · 自选老火锅', '#fff9ed', { size: 0.52, span: 0.9, spaced: true })],
+        background: '#e57d54',
+        edge: '#6b3c2f',
+        light: '#ffe3cb',
+        runs: [
+          run(NINTH_CHICKEN_SHOP_NAME, '#fff7e8', {
+            x: 0.382,
+            size: 0.61,
+            span: 0.53,
+            font: BRUSH,
+          }),
+          run('·', '#a82224', { x: 0.669, size: 0.5, span: 0.04 }),
+          run(NINTH_CHICKEN_SHOP_OFFERING, '#a82224', {
+            x: 0.825,
+            size: 0.63,
+            span: 0.27,
+            font: BRUSH,
+          }),
+        ],
       };
     case 'pizza-hut':
       return {
@@ -211,6 +230,7 @@ export function addNinthCanteenSignage(
   { shopId, name, width, front, variant }: NinthCanteenSignageOptions,
 ): void {
   const wall = shopId === 'pizza-hut' && variant === 'wall';
+  const chicken = shopId === NINTH_CHICKEN_SHOP_ID;
   const style = signStyle(shopId, name, wall);
   const group = new THREE.Group();
   group.name = `ninth-signage-${shopId}${wall ? '-wall' : ''}`;
@@ -312,9 +332,9 @@ export function addNinthCanteenSignage(
     ctx.fillStyle = style.background;
     ctx.fillRect(0, 0, w, h);
     const shade = ctx.createLinearGradient(0, 0, 0, h);
-    shade.addColorStop(0, 'rgba(255,245,209,0.12)');
-    shade.addColorStop(0.38, 'rgba(255,248,221,0.01)');
-    shade.addColorStop(1, 'rgba(21,16,8,0.14)');
+    shade.addColorStop(0, chicken ? '#ffe2cd' : 'rgba(255,245,209,0.12)');
+    shade.addColorStop(0.38, chicken ? '#f2aa8f' : 'rgba(255,248,221,0.01)');
+    shade.addColorStop(1, chicken ? '#ca593a' : 'rgba(21,16,8,0.14)');
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, w, h);
 
@@ -334,7 +354,24 @@ export function addNinthCanteenSignage(
       );
     }
 
-    if (shopId === 'yue-qing-he') {
+    if (chicken) {
+      ctx.save();
+      ctx.translate(w * 0.061, h * 0.5);
+      ctx.scale(h, h);
+      ctx.strokeStyle = '#a52928';
+      ctx.lineWidth = 0.018;
+      ctx.beginPath();
+      ctx.moveTo(-0.175, 0.035);
+      ctx.quadraticCurveTo(-0.1, 0.34, 0.09, 0.24);
+      ctx.quadraticCurveTo(0.165, 0.2, 0.175, 0.035);
+      ctx.ellipse(0, 0.025, 0.182, 0.05, 0, 0, 2 * Math.PI);
+      ctx.moveTo(-0.062, 0.016);
+      ctx.lineTo(-0.038, -0.204);
+      ctx.lineTo(0.039, -0.204);
+      ctx.lineTo(0.067, 0.026);
+      ctx.stroke();
+      ctx.restore();
+    } else if (shopId === 'yue-qing-he') {
       roundedPath(ctx, w * 0.535, h * 0.15, w * 0.425, h * 0.7, h * 0.33);
       ctx.shadowColor = 'rgba(31,40,22,0.45)';
       ctx.shadowBlur = 12;
@@ -526,8 +563,8 @@ export function addNinthCanteenSignage(
     for (const run of style.runs) drawRun(ctx, w, h, run);
   });
   const darkLetters =
-    shopId === 'home-stir-fry' || shopId === 'hot-dry-noodles' || shopId === 'dongbei';
-  for (let layer = 0; layer < 3; layer += 1) {
+    chicken || shopId === 'home-stir-fry' || shopId === 'hot-dry-noodles' || shopId === 'dongbei';
+  for (let layer = chicken ? 2 : 0; layer < 3; layer += 1) {
     const frontLayer = layer === 2;
     const letters = mesh(
       faceGeometry,

@@ -1,13 +1,19 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { ninthCanteenFaces, ninthArea, type NinthCanteenFace } from '../data/ninth-canteen';
+import {
+  NINTH_CHICKEN_SHOP_ID,
+  NINTH_CHICKEN_SHOP_NAME,
+  ninthCanteenFaces,
+  ninthArea,
+  type NinthCanteenFace,
+} from '../data/ninth-canteen';
 import type { IndoorCanteenSpec } from '../data/indoor-canteens';
 import type { FourthCanteenModel } from './FourthCanteenModel';
 import { addCounterDetails } from './fourth-canteen-details';
 import { addCanteenStaff } from './fourth-canteen-people';
 import { addNinthCanteenSignage } from './ninth-canteen-signage';
 import { addNinthCanteenAtmosphere } from './ninth-canteen-atmosphere';
-import { addNinthSeafoodFreezers } from './ninth-canteen-freezers';
+import { addNinthKingCrabFreezer } from './ninth-canteen-freezers';
 
 /** One spatial model, with removable roofs for the plan. All dimensions come from the catalog faces. */
 export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenModel {
@@ -297,7 +303,7 @@ export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenM
       box(p, x, 0.67, front + 0.058, 0.013, 0.7, 0.008, salad ? '#c1c5b8' : '#a3774a');
     round(p, 0, 1.15, front - 0.43, w - 0.02, 0.13, 1.23, '#c7cbc2', 0.5);
     strip(p, 0, 1.046, front + 0.09, w - 0.16);
-    if (salad || face.shopId === 'seafood-hotpot' || face.shopId === 'dongbei') {
+    if (salad || face.shopId === 'dongbei') {
       for (const x of [-w * 0.3, w * 0.3]) vent(p, x, front + 0.068, 0.55);
     }
     if (face.stallId) {
@@ -372,6 +378,179 @@ export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenM
     }
   }
 
+  function chickenCooler(p: THREE.Group, width: number, front: number) {
+    const cooler = new THREE.Group();
+    cooler.name = 'ninth-chicken-wood-cooler';
+    cooler.position.set(-width / 2 + 0.91, 0, front);
+    p.add(cooler);
+    const wood = '#c5a36f';
+    const steel = '#bcc4bc';
+    box(cooler, 0, 0.22, -0.33, 1.65, 0.15, 0.88, '#5d574c');
+    box(cooler, 0, 0.94, -0.34, 1.68, 0.075, 0.91, steel, 0.48);
+    box(cooler, 0, 0.6, -0.76, 1.65, 0.68, 0.075, wood);
+    for (const x of [-0.799, 0.799]) box(cooler, x, 0.6, -0.34, 0.06, 0.66, 0.83, wood);
+    const panel = box(cooler, 0, 0.6, 0.066, 1.65, 0.65, 0.078, wood);
+    panel.name = 'ninth-chicken-wood-cabinet-front';
+    for (let slot = 0; slot < 5; slot++)
+      box(cooler, -0.724 + slot * 0.048, 0.58, 0.107, 0.013, 0.28, 0.006, '#544434');
+
+    // A white cover follows the back of the worktop and hangs over its front edge.
+    const cloth = new THREE.PlaneGeometry(1.33, 0.71, 16, 12);
+    const vertices = cloth.getAttribute('position');
+    for (let i = 0; i < vertices.count; i++) {
+      const x = vertices.getX(i);
+      const forward = 0.5 + vertices.getY(i) / 0.71;
+      const drop = Math.max(0, (forward - 0.81) / 0.19);
+      const folds = Math.sin(x * 28 + forward * 5) * 0.014;
+      vertices.setXYZ(
+        i,
+        x + 0.1,
+        0.995 + folds - drop * (0.11 + folds * 1.6),
+        -0.55 + forward * 0.7,
+      );
+    }
+    cloth.computeVertexNormals();
+    mesh(
+      cooler,
+      cloth,
+      new THREE.MeshStandardMaterial({
+        color: '#eee9dd',
+        roughness: 0.93,
+        side: THREE.DoubleSide,
+      }),
+      0,
+      0,
+      0,
+    );
+    for (const x of [-0.64, -0.39]) {
+      cylinder(cooler, x, 1.028, -0.59, 0.097, 0.068, steel, 0.67);
+      cylinder(cooler, x, 1.167, -0.59, 0.077, 0.12, '#625949');
+      mesh(cooler, new THREE.CylinderGeometry(0.094, 0.094, 0.26, 16), glass, x, 1.189, -0.59);
+      cylinder(cooler, x, 1.324, -0.59, 0.098, 0.036, steel, 0.67);
+      box(cooler, x, 1.097, -0.474, 0.021, 0.033, 0.068, '#514944');
+    }
+  }
+
+  function chickenStorefront(p: THREE.Group, face: NinthCanteenFace, front: number) {
+    const w = face.width;
+    chickenCooler(p, w, front);
+    const counter = new THREE.Group();
+    counter.name = 'ninth-chicken-service-counter';
+    p.add(counter);
+    const center = w * 0.084;
+    const width = w * 0.416;
+    box(counter, center, 0.61, front - 0.35, width, 0.97, 0.9, '#e2844a');
+    box(counter, center, 1.115, front - 0.34, width + 0.035, 0.075, 0.94, '#b9beb5', 0.61);
+    for (const [index, text] of ['现炒现做', '草本鸡煲'].entries()) {
+      const x = center + (index - 0.5) * (width / 2);
+      box(counter, x, 0.63, front + 0.109, width / 2 - 0.018, 0.87, 0.018, '#ee975b');
+      box(counter, x, 0.235, front + 0.121, width / 2 - 0.018, 0.12, 0.01, '#c64f31');
+      frontText(counter, text, x, 0.64, front + 0.13, width / 2 - 0.16, 0.21, '#8c261f');
+    }
+    const selected = box(
+      counter,
+      center,
+      1.156,
+      front + 0.14,
+      width - 0.07,
+      0.024,
+      0.05,
+      '#aa6b46',
+    );
+    selected.material = material('#aa6b46').clone();
+    selected.userData = { kind: 'stall', id: face.stallId, baseColor: '#aa6b46' };
+    const steel = '#c4c9c1';
+    for (const [x, radius, height] of [
+      [-0.44, 0.18, 0.32],
+      [-0.02, 0.14, 0.27],
+      [1.08, 0.13, 0.18],
+    ]) {
+      cylinder(counter, x, 1.16 + height / 2, front - 0.18, radius, height, steel, 0.66);
+      cylinder(counter, x, 1.17 + height, front - 0.18, radius + 0.014, 0.035, steel, 0.66);
+      cylinder(counter, x, 1.21 + height, front - 0.18, 0.029, 0.055, '#4b4540', 0.24);
+    }
+    round(counter, 0.61, 1.24, front - 0.17, 0.39, 0.13, 0.26, '#e2ddd0');
+
+    const panels = [-w / 2 + 0.12, -1.24, 0.06, 1.44];
+    for (let index = 1; index < panels.length; index++) {
+      const left = panels[index - 1];
+      const right = panels[index];
+      box(p, (left + right) / 2, 1.97, front - 0.55, right - left - 0.037, 1.44, 0.035, '#f0e9d5');
+      box(p, right, 1.97, front - 0.535, 0.027, 1.46, 0.045, '#544b42', 0.21);
+    }
+    const menu = new THREE.Group();
+    menu.name = 'ninth-chicken-menu-stand';
+    menu.position.set(w / 2 - 0.52, 0, front - 0.16);
+    p.add(menu);
+    box(menu, 0, 0.17, 0.02, 0.73, 0.12, 0.67, '#9e2d28');
+    box(menu, 0, 0.66, -0.1, 0.54, 0.96, 0.34, '#bd362d');
+    const board = new THREE.Group();
+    board.position.set(0, 1.23, 0.09);
+    board.rotation.x = -0.47;
+    menu.add(board);
+    box(board, 0, 0, 0, 0.78, 0.53, 0.045, '#9e2d28');
+    box(board, 0, 0, 0.026, 0.72, 0.47, 0.009, '#f5e8d6');
+    frontText(board, '火锅鸡', 0, 0.145, 0.036, 0.53, 0.12, '#923021');
+    for (const x of [-0.22, 0, 0.22])
+      for (const y of [-0.12, 0.028])
+        box(board, x, y, 0.035, 0.155, 0.095, 0.006, y < 0 ? '#d0854a' : '#a55839');
+    for (const x of [w / 2 - 0.38, w / 2 - 0.13]) {
+      box(p, x, 2.22, front - 0.74, 0.21, 0.91, 0.045, '#f1e9d9');
+      box(p, x, 2.04, front - 0.707, 0.204, 0.17, 0.009, '#b78251');
+    }
+
+    // The photo shows a row of copper hot pots printed below the main fascia.
+    const canvas = document.createElement('canvas');
+    canvas.width = 1280;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#f4f0e7';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < 8; i++) {
+      const x = (i + 0.5) * 160;
+      ctx.fillStyle = '#a96343';
+      ctx.beginPath();
+      ctx.ellipse(x, 77, 52, 36, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#773929';
+      ctx.beginPath();
+      ctx.ellipse(x, 65, 61, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (let j = 0; j < 9; j++) {
+        ctx.fillStyle = j % 2 ? '#d98b4b' : '#9f4c30';
+        ctx.beginPath();
+        ctx.ellipse(x - 45 + j * 11, 62 + (j % 3) * 5, 12, 6, j * 0.57, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#9f6546';
+      ctx.beginPath();
+      ctx.moveTo(x - 19, 68);
+      ctx.lineTo(x - 12, 26);
+      ctx.lineTo(x + 12, 26);
+      ctx.lineTo(x + 23, 68);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#4f332b';
+      ctx.beginPath();
+      ctx.ellipse(x, 26, 13, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 8;
+    const strip = mesh(
+      p,
+      new THREE.PlaneGeometry(w - 0.13, 0.42),
+      new THREE.MeshStandardMaterial({ map, roughness: 0.76 }),
+      0,
+      2.62,
+      front + 0.116,
+    );
+    strip.name = 'ninth-chicken-pot-strip';
+    strip.castShadow = false;
+    box(p, 0, 3.704, front - 0.16, w - 0.04, 0.1, 0.52, '#d18c78');
+  }
+
   for (const [index, face] of ninthCanteenFaces.entries()) {
     const local = new THREE.Group();
     local.name = face.faceId;
@@ -390,7 +569,16 @@ export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenM
       });
     for (const side of [-1, 1]) {
       if (face.openEnds?.includes(side < 0 ? 'left' : 'right')) continue;
-      box(local, side * (w / 2 - 0.045), 1.82, front - 0.03, 0.1, 3.6, 0.22, '#c29e71');
+      box(
+        local,
+        side * (w / 2 - 0.045),
+        1.82,
+        front - 0.03,
+        0.1,
+        3.6,
+        0.22,
+        face.shopId === NINTH_CHICKEN_SHOP_ID ? '#e8dfce' : '#c29e71',
+      );
       box(local, side * (w / 2 - 0.045), 0.17, front + 0.01, 0.11, 0.2, 0.24, '#454a40');
     }
     if (face.role === 'feature-wall') {
@@ -463,9 +651,9 @@ export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenM
         cylinder(local, x, 0.95, -1.7, 0.25, 0.035, '#c29351');
         cylinder(local, x, 0.974, -1.7, 0.22, 0.025, '#d8ae53');
       }
-    } else if (face.shopId === 'seafood-hotpot') {
-      addNinthSeafoodFreezers(local, w, face.stallId!);
-      addCanteenStaff(local, w * 0.35, -1, index, '#88adbb');
+    } else if (face.shopId === NINTH_CHICKEN_SHOP_ID) {
+      chickenStorefront(local, face, front);
+      addNinthKingCrabFreezer(local, { x: -w / 2 - 0.98, z: front + 0.02 }, face.stallId!);
     } else if (face.serviceFrontages) {
       // Keep the full-width sign, but build only the photographed left L-counter.
       // Both service edges use the same data as catalog picking; nothing spans the aisle.
@@ -505,29 +693,27 @@ export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenM
         frontText(service, '取餐处', 0, 0.73, 1.08, 1.1, 0.3, '#9a3b2d', '#f4ebdc');
       }
       counter(service, face, front);
-      if (face.shopId !== 'seafood-hotpot') {
-        // Shared corner return gets food trays only, avoiding a duplicate wall/appliance in its middle.
-        if (face.faceId.endsWith('-west')) {
-          for (let i = 0; i < 6; i++) {
-            const x = -w / 2 + 0.7 + i * 0.72;
-            box(service, x, 1.25, 0.6, 0.63, 0.07, 0.52, '#acb8a9', 0.45);
-            for (let j = 0; j < 5; j++) {
-              const food = mesh(
-                service,
-                sphere,
-                material(['#71924b', '#c79e43', '#b7744b'][i % 3]),
-                x - 0.22 + j * 0.1,
-                1.3,
-                0.58,
-              );
-              food.scale.set(0.075, 0.05, 0.16);
-            }
+      // Shared corner return gets food trays only, avoiding a duplicate wall/appliance in its middle.
+      if (face.faceId.endsWith('-west')) {
+        for (let i = 0; i < 6; i++) {
+          const x = -w / 2 + 0.7 + i * 0.72;
+          box(service, x, 1.25, 0.6, 0.63, 0.07, 0.52, '#acb8a9', 0.45);
+          for (let j = 0; j < 5; j++) {
+            const food = mesh(
+              service,
+              sphere,
+              material(['#71924b', '#c79e43', '#b7744b'][i % 3]),
+              x - 0.22 + j * 0.1,
+              1.3,
+              0.58,
+            );
+            food.scale.set(0.075, 0.05, 0.16);
           }
-        } else {
-          addCounterDetails(service, w - 0.3, index);
-          addCanteenStaff(service, w * 0.18, -0.7, index, '#88adbb');
         }
-      } else addCanteenStaff(service, w * 0.35, -1.0, index, '#88adbb');
+      } else {
+        addCounterDetails(service, w - 0.3, index);
+        addCanteenStaff(service, w * 0.18, -0.7, index, '#88adbb');
+      }
       specialistDetails(service, face, front);
       if (face.shopId === 'burger-king') {
         for (const x of [-2.3, -1.1, 0.3, 1.7]) {
@@ -578,8 +764,8 @@ export function createNinthCanteenModel(spec: IndoorCanteenSpec): FourthCanteenM
         ? '左左香'
         : face.shopId === 'burger-king'
           ? '汉堡王'
-          : face.shopId === 'seafood-hotpot'
-            ? '渔船海鲜'
+          : face.shopId === NINTH_CHICKEN_SHOP_ID
+            ? NINTH_CHICKEN_SHOP_NAME
             : face.name;
     const tag = side
       ? flat(title, labelX, labelZ, 0.58, 3.2, '#564b3c', 4.28, '#fffaf0', true)

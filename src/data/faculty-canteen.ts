@@ -89,23 +89,45 @@ export const facultyCanteenFaces: FacultyCanteenFace[] = rows.map((row, index) =
   };
 });
 
-export const facultyCanteenStalls: Stall[] = [...facultyCanteenFaces]
-  .sort((a, b) => a.windowNumbers[0] - b.windowNumbers[0])
-  .map((face) => ({
-    id: `${face.faceId}-w1`,
+/** Abstract buffet zone north (-X) and west (+Z) of window 7 (no spatial reference photo yet). */
+export const facultyBuffetArea = {
+  id: `${FACULTY_CANTEEN_FLOOR_ID}-buffet`,
+  name: '自助餐区域',
+  position: {
+    x: -rowWidth / 2 - 1.6 - 6.4 / 2,
+    z: FACULTY_LAYOUT.frontOffset + 1.2 + 4.8 / 2,
+    width: 6.4,
+    depth: 4.8,
+    rotationY: 0,
+  },
+} satisfies Pick<Stall, 'id' | 'name' | 'position'>;
+
+export const facultyCanteenStalls: Stall[] = [
+  ...[...facultyCanteenFaces]
+    .sort((a, b) => a.windowNumbers[0] - b.windowNumbers[0])
+    .map((face) => ({
+      id: `${face.faceId}-w1`,
+      floorId: FACULTY_CANTEEN_FLOOR_ID,
+      name: `${face.windowNumbers[0]}号 · ${face.windowLabels[0]}`,
+      category: face.windowLabels[0],
+      position: {
+        x: face.x,
+        z: FACULTY_LAYOUT.frontOffset - FACULTY_LAYOUT.kitchenDepth / 2,
+        width: face.width,
+        depth: FACULTY_LAYOUT.kitchenDepth,
+        rotationY: 0,
+      },
+      photoKey: null,
+      dishes: [],
+    })),
+  {
+    ...facultyBuffetArea,
     floorId: FACULTY_CANTEEN_FLOOR_ID,
-    name: `${face.windowNumbers[0]}号 · ${face.windowLabels[0]}`,
-    category: face.windowLabels[0],
-    position: {
-      x: face.x,
-      z: FACULTY_LAYOUT.frontOffset - FACULTY_LAYOUT.kitchenDepth / 2,
-      width: face.width,
-      depth: FACULTY_LAYOUT.kitchenDepth,
-      rotationY: 0,
-    },
+    category: '自助餐',
     photoKey: null,
     dishes: [],
-  }));
+  },
+];
 
 /** Photographed notices, not a live service schedule or verified current menu/prices. */
 export const facultyServiceNotes = {

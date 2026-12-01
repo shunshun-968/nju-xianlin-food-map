@@ -142,7 +142,7 @@ export const eighthCanteenSpec: IndoorCanteenSpec = {
   cornerTitle: '面坊 · 美食',
   cornerSubtitle: '转角窗口',
   description:
-    '按手绘图与现场照片建立的 L 形布局：14 个窗口及独立水饺超市。牌坊与实际售卖分别标注；3 号餐品待补充，12 号暂无售卖。尺寸为示意比例。',
+    '按手绘图与现场照片建立的 L 形布局：14 个窗口（走廊内水饺超市仅作三维物件展示）。牌坊与实际售卖分别标注；3 号餐品待补充，12 号暂无售卖。尺寸为示意比例。',
   stage: { width: 38, depth: 20, x: 0, z: 2 },
   frame: {
     x: 0,
@@ -211,7 +211,7 @@ export const eleventhCanteenSpec: IndoorCanteenSpec = {
   cornerTitle: '',
   cornerSubtitle: '',
   description:
-    '五组连续柜台，保留 1—18 号实际窗口；17、18 号为同一家现点小炒，水饺超市独立点选。初始视图横向排列，右侧为北；尺寸按照片比例示意。',
+    '五组连续柜台，保留 1—18 号实际窗口；17、18 号为同一家现点小炒，水饺超市仅作三维物件展示。初始视图横向排列，右侧为北；尺寸按照片比例示意。',
   stage: { width: 57, depth: 15, x: 0, z: 0 },
   frame: {
     x: 0,
@@ -234,7 +234,7 @@ export const tenthCanteenSpec: IndoorCanteenSpec = {
   cornerTitle: '',
   cornerSubtitle: '',
   description:
-    'L 形柜台，左侧为北。保留 1—17 号实际窗口；1—4 号合为一个售餐区，16、17 号属于同一家店，分别点餐和取餐；水饺超市独立点选。尺寸按照片比例示意。',
+    'L 形柜台，左侧为北。保留 1—17 号实际窗口；1—4 号合为一个售餐区，16、17 号属于同一家店，分别点餐和取餐；水饺超市仅作三维物件展示。尺寸按照片比例示意。',
   stage: { width: 50, depth: 29.4, x: -1.5, z: -2.4 },
   frame: {
     x: -2,
@@ -257,15 +257,15 @@ export const facultyCanteenSpec: IndoorCanteenSpec = {
   cornerTitle: '',
   cornerSubtitle: '',
   description:
-    '按现场照片建立的单排柜台，共 7 个编号窗口。俯视左侧为北，窗口从左到右为 7—1 号；1、2 号之间保留通道。牌匾和实际售卖分别记录，尺寸为示意比例。',
-  stage: { width: 46, depth: 16, x: 0, z: 0 },
+    '按现场照片建立的单排柜台，共 7 个编号窗口，北侧另以抽象体块示意自助餐区域。俯视左侧为北，窗口从左到右为自助餐区域与 7—1 号；1、2 号之间保留通道。牌匾和实际售卖分别记录，尺寸为示意比例。',
+  stage: { width: 54, depth: 16, x: -4, z: 0 },
   frame: {
-    x: 0,
+    x: -4,
     z: 0,
-    planRange: 9.5,
-    spatialRange: 14,
-    halfWidth: 23.5,
-    spatialOffset: { x: -26, y: 25, z: 38 },
+    planRange: 10.5,
+    spatialRange: 15,
+    halfWidth: 27,
+    spatialOffset: { x: -28, y: 26, z: 40 },
   },
 };
 

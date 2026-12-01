@@ -1,14 +1,24 @@
 export type Account = {
-  user: { nickname: string; role: 'member' | 'moderator' | 'admin' } | null;
+  user: {
+    nickname: string;
+    role: 'member' | 'moderator' | 'admin';
+    avatarId?: string | null;
+  } | null;
   loginAvailable: boolean;
   writes: boolean;
 };
-export type Page<T> = { items: T[]; next: string | null };
+export type AccountStats = {
+  comments: number;
+  favorites: number;
+  receivedLikes: number;
+};
+export type Page<T> = { items: T[]; next: string | null; totalCount?: number };
 export type ContentKind = 'comments' | 'images';
 export type CommentImage = { id: string; width: number; height: number };
 export type Content = {
   id: string;
   nickname?: string | null;
+  avatarId?: string | null;
   body?: string;
   createdAt?: string;
   own?: boolean;
@@ -18,6 +28,13 @@ export type Content = {
   stallId?: string;
   commentId?: string | null;
   images?: CommentImage[];
+  parentId?: string | null;
+  rootId?: string | null;
+  replyToNickname?: string | null;
+  likes?: number;
+  liked?: boolean;
+  replyCount?: number;
+  replies?: Content[];
 };
 export type Favorite = {
   id: string;
@@ -48,6 +65,7 @@ const labels: Record<string, string> = {
   UNSUPPORTED_IMAGE: '请选择 JPEG、PNG 或 WebP 图片。',
   BODY_TOO_LARGE: '提交内容超过大小限制。',
   INVALID_TEXT: '请检查文字内容和长度。',
+  INVALID_PARENT: '回复的目标评论无效。',
   INVALID_PRICE: '请填写有效的菜品价格。',
   INVALID_OFFICIAL_IMAGE: '请填写已发布的官方图片资源路径。',
   DUPLICATE_DISH: '同一窗口的菜品名称不能重复。',
@@ -68,6 +86,10 @@ export const mockLogin =
 
 export function imageUrl(id: string) {
   return `${apiBase()}/api/community/images/${encodeURIComponent(id)}/file`;
+}
+
+export function avatarUrl(id: string) {
+  return `${apiBase()}/api/community/avatars/${encodeURIComponent(id)}/file`;
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {

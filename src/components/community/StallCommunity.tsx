@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { change, request, type Account, type Content } from '../../services/community';
 import { UiIcon } from '../UiIcon';
 import { CommentPhotos } from './CommentPhotos';
 import { ContentList } from './ContentList';
 import { readPhotoDraft, writePhotoDraft } from './photo-draft';
+import { UserAvatar } from './UserAvatar';
 
 const api = '/api/community';
-type State = { likes: number; liked: boolean; saved: boolean };
+type State = { likes: number; liked: boolean; saved: boolean; comments?: number };
 
 export function ContentActions({
   item,
@@ -53,13 +54,13 @@ export function ContentActions({
       <button type="button" disabled={busy} onClick={() => open('edit')}>
         编辑
       </button>
-      <button type="button" disabled={busy} onClick={() => open('delete')}>
+      <button type="button" className="is-danger" disabled={busy} onClick={() => open('delete')}>
         删除
       </button>
       {mode && (
         <form className="community-action-form" onSubmit={submit}>
           {mode === 'delete' ? (
-            <p>删除此评论及其配图？</p>
+            <p>删除此评论及其配图与回复？</p>
           ) : (
             <label>
               修改评论
@@ -111,6 +112,8 @@ export function StallCommunity({
   onFavorite,
   favoriteEpoch,
   contentEpoch,
+  focusComment,
+  onFocusConsumed,
 }: {
   stallId: string;
   account: Account;
@@ -123,6 +126,8 @@ export function StallCommunity({
   onFavorite: () => void;
   favoriteEpoch: number;
   contentEpoch: number;
+  focusComment?: { id: string; nonce: number } | null;
+  onFocusConsumed?: () => void;
 }) {
   const path = `${api}/stalls/${encodeURIComponent(stallId)}`;
   const draftKey = `foodmap:comment:${stallId}`;
@@ -138,28 +143,44 @@ export function StallCommunity({
   const photosChanged = useRef(false);
   const photoWrite = useRef(Promise.resolve());
   const [state, setState] = useState<State | null>(null);
+  const [commentCount, setCommentCount] = useState<number | null>(null);
   const [tab, setTab] = useState<'comments' | 'images'>('comments');
   const [commentId, setCommentId] = useState<string | null>(null);
+  const [showPhotoTray, setShowPhotoTray] = useState(false);
   const commentHeading = useRef<HTMLHeadingElement>(null);
-  const commentField = useRef<HTMLTextAreaElement>(null);
+  const commentInput = useRef<HTMLInputElement>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [stateVersion, setStateVersion] = useState(0);
   const [feedVersion, setFeedVersion] = useState(0);
   const [stateError, setStateError] = useState('');
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
-  const [draftRestored, setDraftRestored] = useState(!!draft);
   const [busy, setBusy] = useState(false);
   const signedIn = !!account.user;
+
+  useEffect(() => {
+    if (focusComment) {
+      setTab('comments');
+      setCommentId(null);
+    }
+  }, [focusComment]);
 
   useEffect(() => {
     if (!signedIn) setNotice(null);
   }, [signedIn]);
 
   useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = window.setTimeout(() => setNotice(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
     let active = true;
     void readPhotoDraft(photoKey)
       .then((files) => {
-        if (active && !photosChanged.current) setPhotos(files);
+        if (active && !photosChanged.current) {
+          setPhotos(files);
+        }
       })
       .catch(() => {});
     return () => {
@@ -176,7 +197,10 @@ export function StallCommunity({
     setStateError('');
     request<State>(`${path}/state`, { signal: controller.signal })
       .then((next) => {
-        if (!controller.signal.aborted) setState(next);
+        if (!controller.signal.aborted) {
+          setState(next);
+          if (typeof next.comments === 'number') setCommentCount(next.comments);
+        }
       })
       .catch((error) => {
         if (!controller.signal.aborted) setStateError(error.message);
@@ -185,7 +209,6 @@ export function StallCommunity({
   }, [path, signedIn, favoriteEpoch, stateVersion]);
 
   function saveDraft(value: string) {
-    setDraftRestored(false);
     setDraft(value);
     try {
       if (value) sessionStorage.setItem(draftKey, value);
@@ -261,14 +284,26 @@ export function StallCommunity({
       }
       saveDraft('');
       savePhotos([]);
+      setShowPhotoTray(false);
       setFeedVersion((n) => n + 1);
+      setStateVersion((n) => n + 1);
       setNotice({ text: '评论已发表。' });
       if (mobile) {
-        commentField.current?.blur();
+        commentInput.current?.blur();
         onWritingChange(false);
       }
     });
   }
+
+  const submitReply = useCallback(
+    async (parentId: string, body: string) => {
+      if (!account.writes) throw new Error('互动暂未开放。');
+      await change(`${path}/comments`, 'POST', { body, parentId });
+      setFeedVersion((n) => n + 1);
+      setStateVersion((n) => n + 1);
+    },
+    [path, account.writes],
+  );
 
   function showTab(next: 'comments' | 'images', original: string | null = null) {
     setTab(next);
@@ -276,100 +311,34 @@ export function StallCommunity({
     setNotice(null);
   }
 
+  function focusComposer() {
+    setTab('comments');
+    setCommentId(null);
+    requestAnimationFrame(() => commentInput.current?.focus({ preventScroll: true }));
+  }
+
+  const displayedComments = commentCount ?? state?.comments ?? 0;
+  const hasInput = draft.trim().length > 0 || photos.length > 0;
+
   return (
-    <section className="stall-community" aria-label="窗口评论与图片">
-      <div className="community-toolbar" hidden={writing}>
-        <div className="community-buttons community-media-nav" role="group" aria-label="互动内容">
+    <section className="stall-community xhs-community" aria-label="窗口评论与图片">
+      <div className="xhs-community-top" hidden={writing}>
+        <div className="xhs-pill-tabs" role="group" aria-label="互动内容">
           <button aria-pressed={tab === 'comments'} onClick={() => showTab('comments')}>
-            评论
+            评论{displayedComments > 0 ? ` ${displayedComments}` : ''}
           </button>
           <button aria-pressed={tab === 'images'} onClick={() => showTab('images')}>
             用户图片
           </button>
         </div>
-        <div className="community-buttons community-reactions">
-          <button
-            aria-pressed={signedIn && (state?.liked ?? false)}
-            disabled={busy || (!state && signedIn)}
-            onClick={() => toggle('likes', state?.liked ?? false)}
-          >
-            <UiIcon name="heart" size={16} />
-            {signedIn && state?.liked ? '已点赞' : '点赞'}
-            {state && <span>{state.likes}</span>}
-          </button>
-          <button
-            aria-pressed={signedIn && (state?.saved ?? false)}
-            disabled={busy || (!state && signedIn)}
-            onClick={() => toggle('favorites', state?.saved ?? false)}
-          >
-            <UiIcon name="bookmark" size={16} />
-            {signedIn && state?.saved ? '已收藏' : '收藏'}
-          </button>
-        </div>
       </div>
+
       {stateError && !writing && (
         <p className="community-error" role="alert">
           {stateError} <button onClick={() => setStateVersion((n) => n + 1)}>重试</button>
         </p>
       )}
-      {tab === 'comments' && !commentId && (
-        <form
-          className={`comment-composer${mobile && !writing ? ' is-quick' : ''}`}
-          onSubmit={sendComment}
-        >
-          {!mobile && <label htmlFor="window-comment">写评论</label>}
-          <textarea
-            ref={commentField}
-            id="window-comment"
-            aria-label={mobile ? '写评论' : undefined}
-            aria-describedby={mobile && !writing ? undefined : 'comment-guide'}
-            placeholder={mobile && !writing ? '写评论…' : '这次用餐有什么值得分享？'}
-            rows={mobile && !writing ? 1 : 2}
-            maxLength={2000}
-            value={draft}
-            disabled={busy}
-            required
-            onChange={(event) => saveDraft(event.target.value)}
-          />
-          {mobile && !writing && (
-            <button
-              className="comment-expand-editor"
-              type="button"
-              aria-label="展开写评论"
-              disabled={busy}
-              onClick={() => {
-                onWritingChange(true);
-                commentField.current?.focus({ preventScroll: true });
-              }}
-            >
-              <UiIcon name="expand" size={18} />
-            </button>
-          )}
-          <div className="composer-footer">
-            {(!mobile || writing) && (
-              <p id="comment-guide">
-                {signedIn
-                  ? draftRestored
-                    ? '已恢复草稿，确认后可发表。'
-                    : '发表后，评论和照片会公开展示。'
-                  : '可先写草稿，登录后继续。'}
-              </p>
-            )}
-            {(!mobile || writing || draft.trim()) && (
-              <button className="community-primary" disabled={busy || !draft.trim()}>
-                {mobile && !writing
-                  ? signedIn
-                    ? '发表'
-                    : '登录发表'
-                  : signedIn
-                    ? '发表评论'
-                    : '登录后发表'}
-              </button>
-            )}
-          </div>
-          <CommentPhotos mobile={mobile} files={photos} disabled={busy} onChange={savePhotos} />
-        </form>
-      )}
+
       {notice && (
         <p
           className={notice.error ? 'community-error' : 'community-notice'}
@@ -378,8 +347,9 @@ export function StallCommunity({
           {notice.text}
         </p>
       )}
+
       <div
-        className="community-feed-pane"
+        className="community-feed-pane xhs-feed-pane"
         hidden={writing}
         onTouchStart={(event) => {
           const touch = event.touches[0];
@@ -413,21 +383,133 @@ export function StallCommunity({
           path={`${path}/${tab}${commentId ? `/${encodeURIComponent(commentId)}` : ''}`}
           kind={tab}
           single={!!commentId}
+          account={account}
+          onLogin={() => onLogin()}
+          onSubmitReply={tab === 'comments' ? submitReply : undefined}
+          onTotalCount={tab === 'comments' ? setCommentCount : undefined}
+          focusComment={tab === 'comments' ? focusComment : null}
+          onFocusConsumed={onFocusConsumed}
+          onEmptyAction={tab === 'comments' && !commentId ? focusComposer : undefined}
+          emptyActionLabel="抢首评"
           label={tab === 'comments' ? (commentId ? '原评论' : '公开评论') : '公开用户图片'}
-          empty={tab === 'comments' ? '暂无公开评论。' : '暂无评论配图。'}
+          empty={tab === 'comments' ? '还没有评论哦' : '暂无评论配图。'}
           actions={(item) =>
             tab === 'images' && item.commentId ? (
-              <button onClick={() => showTab('comments', item.commentId)}>查看原评论</button>
+              <button
+                type="button"
+                className="xhs-text-btn"
+                onClick={() => showTab('comments', item.commentId)}
+              >
+                查看原评论
+              </button>
             ) : item.own ? (
               <ContentActions
                 item={item}
                 account={account}
-                refresh={() => setFeedVersion((n) => n + 1)}
+                refresh={() => {
+                  setFeedVersion((n) => n + 1);
+                  setStateVersion((n) => n + 1);
+                }}
               />
             ) : null
           }
         />
       </div>
+
+      {!commentId && (
+        <form className="xhs-bottom-composer" onSubmit={sendComment}>
+          {(showPhotoTray || photos.length > 0) && (
+            <div className="xhs-photo-tray">
+              <CommentPhotos
+                mobile={mobile}
+                files={photos}
+                disabled={busy}
+                onChange={savePhotos}
+              />
+            </div>
+          )}
+          <div className="xhs-bottom-bar">
+            <div className="xhs-input-pill">
+              {signedIn ? (
+                <UserAvatar
+                  nickname={account.user?.nickname}
+                  avatarId={account.user?.avatarId}
+                  size={22}
+                />
+              ) : (
+                <span className="xhs-guest-icon" aria-hidden="true">
+                  <UiIcon name="user" size={14} />
+                </span>
+              )}
+              <input
+                ref={commentInput}
+                id="window-comment"
+                type="text"
+                aria-label="写评论"
+                placeholder={signedIn ? '说点什么…' : '登录后评论…'}
+                maxLength={2000}
+                value={draft}
+                disabled={busy}
+                onChange={(event) => saveDraft(event.target.value)}
+              />
+              <button
+                type="button"
+                className={`xhs-photo-toggle${showPhotoTray || photos.length > 0 ? ' is-active' : ''}`}
+                aria-label="添加评论配图"
+                aria-pressed={showPhotoTray}
+                disabled={busy}
+                onClick={() => setShowPhotoTray((open) => !open)}
+              >
+                <UiIcon name="image" size={16} />
+                {photos.length > 0 && <span className="xhs-photo-dot">{photos.length}</span>}
+              </button>
+            </div>
+            {hasInput ? (
+              <button
+                type="submit"
+                className="xhs-send-pill"
+                disabled={busy || !draft.trim()}
+              >
+                {busy ? '发送中' : signedIn ? '发送' : '登录发送'}
+              </button>
+            ) : (
+              <div className="xhs-bottom-actions">
+                <button
+                  type="button"
+                  className={`xhs-bar-action${signedIn && state?.liked ? ' is-liked' : ''}`}
+                  aria-pressed={signedIn && (state?.liked ?? false)}
+                  aria-label={signedIn && state?.liked ? '取消点赞窗口' : '点赞窗口'}
+                  disabled={busy || (!state && signedIn)}
+                  onClick={() => toggle('likes', state?.liked ?? false)}
+                >
+                  <UiIcon name="heart" size={18} />
+                  <span>{state?.likes ?? 0}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`xhs-bar-action${signedIn && state?.saved ? ' is-saved' : ''}`}
+                  aria-pressed={signedIn && (state?.saved ?? false)}
+                  aria-label={signedIn && state?.saved ? '取消收藏窗口' : '收藏窗口'}
+                  disabled={busy || (!state && signedIn)}
+                  onClick={() => toggle('favorites', state?.saved ?? false)}
+                >
+                  <UiIcon name="star" size={18} />
+                  <span>{signedIn && state?.saved ? '已藏' : '收藏'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="xhs-bar-action"
+                  aria-label="聚焦评论框"
+                  onClick={focusComposer}
+                >
+                  <UiIcon name="message" size={18} />
+                  <span>{displayedComments}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </form>
+      )}
     </section>
   );
 }

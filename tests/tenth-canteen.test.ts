@@ -11,9 +11,9 @@ test('tenth model belongs to floor 1; physical 16 and 17 share one selectable sh
   assert.equal(getIndoorCanteen('v-10-f1'), tenthCanteenSpec);
   assert.equal(getIndoorCanteen('v-10-f2'), facultyCanteenSpec);
   assert.notEqual(getIndoorCanteen('v-10-f1'), getIndoorCanteen('v-10-f2'));
-  assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f2').length, 7);
-  assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f1').length, 14);
-  assert.equal(new Set(tenthCanteenStalls.map((s) => s.id)).size, 14);
+  assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f2').length, 8);
+  assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f1').length, 13);
+  assert.equal(new Set(tenthCanteenStalls.map((s) => s.id)).size, 13);
   for (const n of [2,3,4]) assert.equal(tenthStallId(n), tenthStallId(1));
   assert.deepEqual(getIndoorWindow(tenthCanteenSpec,tenthStallId(1))?.windowNumbers,[1,2,3,4]);
   assert.equal(tenthStallId(16), tenthStallId(17));

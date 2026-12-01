@@ -317,7 +317,7 @@ export function createEighthCanteenModel(spec: IndoorCanteenSpec): FourthCanteen
 
   const kiosk = new THREE.Group();
   kiosk.name = 'eighth-dumpling-kiosk';
-  kiosk.userData = { kind: 'stall', id: eighthDumplingKiosk.id };
+  kiosk.userData = { kind: 'fixture', label: '水饺超市' };
   const kp = eighthDumplingKiosk.position;
   kiosk.position.set(kp.x, 0, kp.z);
   kiosk.rotation.y = kp.rotationY;
@@ -358,16 +358,8 @@ export function createEighthCanteenModel(spec: IndoorCanteenSpec): FourthCanteen
     if (z < 0) sign.rotation.y = Math.PI;
     kiosk.add(sign);
   }
-  const kioskSelection = box(kiosk, 0, 1.28, 0.64, kp.width - 0.18, 0.03, 0.075, '#85748b');
-  kioskSelection.material = kioskSelection.material.clone();
-  kioskSelection.userData = { kind: 'stall', id: eighthDumplingKiosk.id, baseColor: '#85748b' };
-  kiosk.traverse((object) => {
-    if (object instanceof THREE.Mesh)
-      object.userData = { ...object.userData, kind: 'stall', id: eighthDumplingKiosk.id };
-  });
   const kioskLabel = flat('水饺超市', kp.x, kp.z, kp.width - 0.1, 0.56, '#fff8ee', '#64406c', 1.34);
   kioskLabel.rotation.z = kp.rotationY;
-  kioskLabel.userData = { kind: 'stall', id: eighthDumplingKiosk.id };
 
   const steam: THREE.Mesh[] = [];
   group.traverse((object) => {

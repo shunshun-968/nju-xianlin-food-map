@@ -7,6 +7,12 @@
   --letter-shade: #746c842b;
   --letter-shadow-near: #39333d26;
   --letter-shadow-far: #39333d20;
+  --env-body: #e7dccb;
+  --env-flap: #efe6d7;
+  --env-inside: #d5c6b1;
+  --env-pocket: #e4d8c6;
+  --env-pocket-side: #ded0bc;
+  --env-border: rgba(114, 96, 74, 0.24);
   position: fixed;
   inset: 0;
   z-index: 120;
@@ -19,6 +25,11 @@
   backdrop-filter: blur(12px) saturate(0.7);
   -webkit-backdrop-filter: blur(12px) saturate(0.7);
   animation: about-letter-fade 240ms ease-out both;
+  transition: opacity 250ms ease;
+}
+.app.floating-shell .about-letter-backdrop.is-closing {
+  opacity: 0;
+  pointer-events: none;
 }
 .app.floating-shell .about-letter-dialog {
   position: relative;
@@ -130,7 +141,7 @@
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 1010 / 1030;
+  aspect-ratio: 644 / 646;
   z-index: 1;
   overflow: hidden;
 }
@@ -192,6 +203,12 @@
   --letter-shade: #50495826;
   --letter-shadow-near: #08070d55;
   --letter-shadow-far: #08070d45;
+  --env-body: #cbbda9;
+  --env-flap: #d8ccb8;
+  --env-inside: #b4a38d;
+  --env-pocket: #c6b7a2;
+  --env-pocket-side: #beae98;
+  --env-border: rgba(74, 59, 44, 0.34);
   /* 与加入手写信前的夜间 .modal-backdrop 完全一致。 */
   background: #17131f80;
   backdrop-filter: blur(6px);

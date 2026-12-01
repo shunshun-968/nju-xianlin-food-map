@@ -38,6 +38,8 @@ export type Stall = {
   serviceAreas?: StallPosition[];
   dishes: { name: string; price: number | null; description: string; photoKey: string | null }[];
   photoKey: string | null;
+  /** Optional ordered list of window photo keys for multi-photo carousels. */
+  photoKeys?: string[];
   profile?: { number: string | null; source: 'verified' | 'unverified' | 'sample' };
   /** Confirmed breakfast location. Omitted means unknown, not unavailable. */
   breakfast?: boolean;

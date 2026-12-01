@@ -12,7 +12,29 @@ const commentImages = `coalesce((
   FROM app.media m WHERE m.comment_id=c.id AND m.status='approved'
 ), '[]'::json) AS images`;
 const publicCommentFields = `c.id,c.body,c.created_at AS "createdAt", ${commentImages},
-  app.public_nickname(c.user_id) AS nickname, coalesce(c.user_id=$2,false) AS own`;
+  c.parent_id AS "parentId", c.root_id AS "rootId",
+  app.public_nickname(c.user_id) AS nickname,
+  app.public_avatar(c.user_id) AS "avatarId",
+  CASE WHEN c.reply_to_user_id IS NOT NULL THEN app.public_nickname(c.reply_to_user_id) ELSE NULL END AS "replyToNickname",
+  app.comment_like_count(c.id) AS likes,
+  EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$2 AND cl.comment_id=c.id) AS liked,
+  coalesce(c.user_id=$2,false) AS own`;
+
+async function readAvatarUpload(req) {
+  const bytes = await readBytes(req, photoByteLimit + 32_768);
+  let form;
+  try {
+    form = await new Response(bytes, {
+      headers: { 'Content-Type': req.headers['content-type'] },
+    }).formData();
+  } catch {
+    throw fail(400, 'INVALID_COMMENT_FORM');
+  }
+  const avatar = form.get('avatar');
+  if (!(avatar instanceof File) || !avatar.size) throw fail(400, 'INVALID_COMMENT_FORM');
+  if (avatar.size > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
+  return avatar;
+}
 
 async function readPhotoComment(req) {
   const bytes = await readBytes(req, photoByteLimit + 32_768);
@@ -30,7 +52,9 @@ async function readPhotoComment(req) {
     throw fail(400, 'INVALID_COMMENT_FORM');
   if (photos.reduce((total, photo) => total + photo.size, 0) > photoByteLimit)
     throw fail(413, 'BODY_TOO_LARGE');
-  return { body: text(form.get('body'), 2000), photos };
+  const rawParent = form.get('parentId');
+  const parentId = typeof rawParent === 'string' && rawParent.trim() ? rawParent.trim() : null;
+  return { body: text(form.get('body'), 2000), photos, parentId };
 }
 
 function paging(url) {
@@ -108,14 +132,36 @@ export function createCommunityHandler({
     const files = [];
     let committing = false;
     try {
-      const { body, photos } = hasForm
-        ? await readPhotoComment(req)
-        : { body: text((await readJson(req)).body, 2000), photos: [] };
+      let parsed;
+      if (hasForm) {
+        parsed = await readPhotoComment(req);
+      } else {
+        const jsonBody = await readJson(req);
+        const rawParent = jsonBody.parentId;
+        const parentId =
+          typeof rawParent === 'string' && rawParent.trim() ? rawParent.trim() : null;
+        parsed = { body: text(jsonBody.body, 2000), photos: [], parentId };
+      }
+      const { body, photos, parentId } = parsed;
+      if (parentId && !uuid.test(parentId)) throw fail(400, 'INVALID_PARENT');
       if (photos.length) await run((db) => requireStall(db, stall));
       for (const photo of photos) files.push(await storage.save(photo));
       committing = true;
       return await run(async (db) => {
         await requireStall(db, stall);
+        let rootId = null;
+        let replyToUserId = null;
+        if (parentId) {
+          const parentRes = await db.query(
+            `SELECT id, user_id, root_id FROM app.comments
+             WHERE id=$1 AND stall_id=$2 AND status='approved'`,
+            [parentId, stall],
+          );
+          if (!parentRes.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
+          const parent = parentRes.rows[0];
+          rootId = parent.root_id || parent.id;
+          replyToUserId = parent.user_id;
+        }
         if (files.length) {
           await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,42))', [actor.id]);
           const { rows } = await db.query(
@@ -135,8 +181,9 @@ export function createCommunityHandler({
         const {
           rows: [comment],
         } = await db.query(
-          'INSERT INTO app.comments(user_id,stall_id,body) VALUES($1,$2,$3) RETURNING id,status',
-          [actor.id, stall, body],
+          `INSERT INTO app.comments(user_id,stall_id,body,parent_id,root_id,reply_to_user_id)
+           VALUES($1,$2,$3,$4,$5,$6) RETURNING id,status,parent_id AS "parentId",root_id AS "rootId"`,
+          [actor.id, stall, body, parentId, rootId, replyToUserId],
         );
         for (const file of files)
           await db.query(
@@ -222,6 +269,69 @@ export function createCommunityHandler({
         return json({ nickname });
       }
 
+      if (collection === 'account' && key === 'stats' && !sub && method === 'GET') {
+        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
+        const { rows } = await run((db) =>
+          db.query(
+            `SELECT
+              (SELECT count(*)::int FROM app.comments WHERE user_id=$1) AS comments,
+              (SELECT count(*)::int FROM app.stall_favorites WHERE user_id=$1) AS favorites,
+              app.user_received_likes($1) AS "receivedLikes"`,
+            [actor.id],
+          ),
+        );
+        return json(rows[0]);
+      }
+
+      if (collection === 'account' && key === 'avatar' && !sub && method === 'PUT') {
+        const hasForm = req.headers['content-type']?.split(';')[0] === 'multipart/form-data';
+        if (!hasForm) throw fail(400, 'INVALID_COMMENT_FORM');
+        throttle(`upload:${actor.id}`, 8);
+        const file = await readAvatarUpload(req);
+        const saved = await storage.saveAvatar(file);
+        let oldKey = null;
+        try {
+          oldKey = await run(async (db) => {
+            const prev = await db.query('SELECT avatar_key FROM app.users WHERE id=$1 FOR UPDATE', [
+              actor.id,
+            ]);
+            await db.query('UPDATE app.users SET avatar_id=$1, avatar_key=$2 WHERE id=$3', [
+              saved.id,
+              saved.key,
+              actor.id,
+            ]);
+            return prev.rows[0]?.avatar_key ?? null;
+          });
+        } catch (error) {
+          await removeFiles([saved.key]);
+          throw error;
+        }
+        if (oldKey && oldKey !== saved.key) await removeFiles([oldKey]);
+        return json({ avatarId: saved.id });
+      }
+
+      if (collection === 'account' && key === 'avatar' && !sub && method === 'DELETE') {
+        const oldKey = await run(async (db) => {
+          const prev = await db.query('SELECT avatar_key FROM app.users WHERE id=$1 FOR UPDATE', [
+            actor.id,
+          ]);
+          await db.query('UPDATE app.users SET avatar_id=NULL, avatar_key=NULL WHERE id=$1', [
+            actor.id,
+          ]);
+          return prev.rows[0]?.avatar_key ?? null;
+        });
+        if (oldKey) await removeFiles([oldKey]);
+        return json({ avatarId: null });
+      }
+
+      if (collection === 'avatars' && uuid.test(key ?? '') && sub === 'file' && method === 'GET') {
+        const { rows } = await run((db) =>
+          db.query('SELECT app.public_avatar_key($1) AS storage_key', [key]),
+        );
+        if (!rows[0]?.storage_key) throw fail(404, 'IMAGE_NOT_FOUND');
+        return await storage.read(rows[0].storage_key, res, { immutable: true });
+      }
+
       if (collection === 'favorites' && !key && method === 'GET') {
         if (!actor) throw fail(401, 'LOGIN_REQUIRED');
         const { rows } = await run((db) =>
@@ -288,7 +398,8 @@ export function createCommunityHandler({
             return db.query(
               `SELECT app.like_count($1) AS likes,
               EXISTS(SELECT 1 FROM app.stall_likes WHERE user_id=$2 AND stall_id=$1) AS liked,
-              EXISTS(SELECT 1 FROM app.stall_favorites WHERE user_id=$2 AND stall_id=$1) AS saved`,
+              EXISTS(SELECT 1 FROM app.stall_favorites WHERE user_id=$2 AND stall_id=$1) AS saved,
+              (SELECT count(*)::int FROM app.comments WHERE stall_id=$1 AND status='approved') AS comments`,
               [key, actor?.id],
             );
           });
@@ -296,26 +407,62 @@ export function createCommunityHandler({
         }
         if (['comments', 'images'].includes(sub) && method === 'GET') {
           const comments = sub === 'comments';
+          if (comments) {
+            const result = await run(async (db) => {
+              await requireStall(db, key);
+              const { rows } = await db.query(
+                `SELECT ${publicCommentFields},c.created_at::text AS cursor
+                 FROM app.comments c
+                 WHERE c.stall_id=$1 AND c.status='approved' AND c.parent_id IS NULL
+                 AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid))
+                 ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,
+                [key, actor?.id, ...paging(url)],
+              );
+              const paged = page(rows);
+              const rootIds = paged.items.map((item) => item.id);
+              const repliesByRoot = new Map();
+              if (rootIds.length) {
+                const { rows: replyRows } = await db.query(
+                  `SELECT ${publicCommentFields}
+                   FROM app.comments c
+                   WHERE c.root_id=ANY($1::uuid[]) AND c.status='approved'
+                   ORDER BY c.created_at ASC, c.id ASC`,
+                  [rootIds, actor?.id],
+                );
+                for (const reply of replyRows) {
+                  const list = repliesByRoot.get(reply.rootId) || [];
+                  list.push(reply);
+                  repliesByRoot.set(reply.rootId, list);
+                }
+              }
+              const countRes = await db.query(
+                `SELECT count(*)::int AS total FROM app.comments WHERE stall_id=$1 AND status='approved'`,
+                [key],
+              );
+              return {
+                items: paged.items.map((item) => {
+                  const replies = repliesByRoot.get(item.id) || [];
+                  return { ...item, replyCount: replies.length, replies };
+                }),
+                next: paged.next,
+                totalCount: countRes.rows[0].total,
+              };
+            });
+            return json(result);
+          }
           const { rows } = await run(async (db) => {
             await requireStall(db, key);
-            return comments
-              ? db.query(
-                  `SELECT ${publicCommentFields},c.created_at::text AS cursor
-                   FROM app.comments c WHERE c.stall_id=$1 AND c.status='approved'
-                   AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid))
-                   ORDER BY c.created_at DESC,c.id DESC LIMIT $5`,
-                  [key, actor?.id, ...paging(url)],
-                )
-              : db.query(
-                  `SELECT m.id,m.width,m.height,m.comment_id AS "commentId",
-                    m.created_at AS "createdAt",m.created_at::text AS cursor,
-                    app.public_nickname(c.user_id) AS nickname
-                   FROM app.media m JOIN app.comments c ON c.id=m.comment_id
-                   WHERE c.stall_id=$1 AND c.status='approved' AND m.status='approved'
-                   AND ($2::timestamptz IS NULL OR (m.created_at,m.id)<($2::timestamptz,$3::uuid))
-                   ORDER BY m.created_at DESC,m.id DESC LIMIT $4`,
-                  [key, ...paging(url)],
-                );
+            return db.query(
+              `SELECT m.id,m.width,m.height,m.comment_id AS "commentId",
+                m.created_at AS "createdAt",m.created_at::text AS cursor,
+                app.public_nickname(c.user_id) AS nickname,
+                app.public_avatar(c.user_id) AS "avatarId"
+               FROM app.media m JOIN app.comments c ON c.id=m.comment_id
+               WHERE c.stall_id=$1 AND c.status='approved' AND m.status='approved'
+               AND ($2::timestamptz IS NULL OR (m.created_at,m.id)<($2::timestamptz,$3::uuid))
+               ORDER BY m.created_at DESC,m.id DESC LIMIT $4`,
+              [key, ...paging(url)],
+            );
           });
           return json(page(rows));
         }
@@ -340,6 +487,35 @@ export function createCommunityHandler({
         );
         if (!rows[0]) throw fail(404, 'IMAGE_NOT_FOUND');
         return await storage.read(rows[0].storage_key, res);
+      }
+
+      if (
+        collection === 'comments' &&
+        uuid.test(key ?? '') &&
+        sub === 'likes' &&
+        ['PUT', 'DELETE'].includes(method)
+      ) {
+        const result = await run(async (db) => {
+          if (method === 'PUT') {
+            const exists = await db.query(
+              `SELECT 1 FROM app.comments WHERE id=$1 AND status='approved'`,
+              [key],
+            );
+            if (!exists.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
+            await db.query(
+              'INSERT INTO app.comment_likes(user_id,comment_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
+              [actor.id, key],
+            );
+          } else {
+            await db.query('DELETE FROM app.comment_likes WHERE user_id=$1 AND comment_id=$2', [
+              actor.id,
+              key,
+            ]);
+          }
+          const { rows } = await db.query('SELECT app.comment_like_count($1) AS likes', [key]);
+          return { liked: method === 'PUT', likes: rows[0].likes };
+        });
+        return json(result);
       }
 
       if (collection === 'comments' && uuid.test(key ?? '') && !sub && method === 'PATCH') {
@@ -375,9 +551,12 @@ export function createCommunityHandler({
             [key, actor.id],
           );
           if (!comment.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
-          const { rows } = await db.query('SELECT storage_key FROM app.media WHERE comment_id=$1', [
-            key,
-          ]);
+          const { rows } = await db.query(
+            `SELECT storage_key FROM app.media
+             WHERE comment_id=$1
+                OR comment_id IN (SELECT id FROM app.comments WHERE root_id=$1 OR parent_id=$1)`,
+            [key],
+          );
           await db.query('DELETE FROM app.comments WHERE id=$1 AND user_id=$2', [key, actor.id]);
           return rows.map(({ storage_key }) => storage_key);
         });
@@ -397,6 +576,12 @@ export function createCommunityHandler({
           comments
             ? db.query(
                 `SELECT c.id,c.status,c.stall_id AS "stallId",c.body,${commentImages},
+                  c.parent_id AS "parentId", c.root_id AS "rootId",
+                  CASE WHEN c.reply_to_user_id IS NOT NULL THEN app.public_nickname(c.reply_to_user_id) ELSE NULL END AS "replyToNickname",
+                  app.comment_like_count(c.id) AS likes,
+                  EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$4 AND cl.comment_id=c.id) AS liked,
+                  app.public_nickname(c.user_id) AS nickname,
+                  app.public_avatar(c.user_id) AS "avatarId",
                   c.created_at AS "createdAt",c.created_at::text AS cursor
                  FROM app.comments c WHERE c.user_id=$4
                  AND ($1::timestamptz IS NULL OR (c.created_at,c.id)<($1::timestamptz,$2::uuid))

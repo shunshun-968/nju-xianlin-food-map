@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type Ref } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { UiIcon } from './UiIcon';
 import { PaperUnfold } from './PaperUnfold';
 import { LoadingProgress } from './LoadingProgress';
@@ -16,7 +16,31 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
   const [assets, setAssets] = useState(aboutLetterAssets.peek);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<number | null>(null);
   const progress = useSyncExternalStore(aboutLetterAssets.subscribe, aboutLetterAssets.getProgress);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimer.current !== null) window.clearTimeout(closeTimer.current);
+    };
+  }, []);
+
+  const requestClose = useCallback(() => {
+    if (closing) return;
+    const reduceMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!assets || reduceMotion) {
+      onClose();
+      return;
+    }
+    setClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = null;
+      onClose();
+    }, 260);
+  }, [assets, closing, onClose]);
 
   useEffect(() => {
     let active = true;
@@ -36,7 +60,10 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
   }, [attempt]);
 
   return (
-    <div className={`about-letter-backdrop${night ? ' is-night' : ''}`} onClick={onClose}>
+    <div
+      className={`about-letter-backdrop${night ? ' is-night' : ''}${closing ? ' is-closing' : ''}`}
+      onClick={requestClose}
+    >
       <section
         ref={dialogRef}
         role="dialog"
@@ -46,14 +73,14 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
         tabIndex={-1}
         className="about-letter-dialog"
         onClick={(event) => {
-          if (event.target === event.currentTarget) onClose();
+          if (event.target === event.currentTarget) requestClose();
           event.stopPropagation();
         }}
       >
         <h2 id="about-title" className="about-letter-accessible">
           关于食光
         </h2>
-        <button className="about-letter-close" onClick={onClose} aria-label="关闭说明">
+        <button className="about-letter-close" onClick={requestClose} aria-label="关闭说明">
           <UiIcon name="close" size={20} />
         </button>
         <div className={`about-letter-sheet-position${assets ? '' : ' is-loading'}`}>
@@ -88,8 +115,8 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
                   <img
                     className="about-letter-handwriting"
                     src={assets.inkUrl}
-                    width="1010"
-                    height="1030"
+                    width="644"
+                    height="646"
                     alt="开发者写给使用者的一封手写信，讲述仙林食光的初衷、感谢参与资料收集的同学，并希望大家每天好好吃饭。保留原图的完整笔迹、日期和署名。"
                     draggable={false}
                   />

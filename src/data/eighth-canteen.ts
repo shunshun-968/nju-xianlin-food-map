@@ -157,13 +157,6 @@ export const eighthCanteenStalls: Stall[] = [
       };
     }),
   ),
-  {
-    ...eighthDumplingKiosk,
-    floorId: EIGHTH_CANTEEN_FLOOR_ID,
-    category: '水饺',
-    photoKey: null,
-    dishes: [],
-  },
 ];
 
 /** Resolve by stable window ID; the kiosk deliberately has no invented window number. */

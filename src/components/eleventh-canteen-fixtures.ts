@@ -231,18 +231,6 @@ export function addEleventhFixtures(parent: THREE.Group): void {
     box(freezer, purple, x, y + 0.018, fd / 2 + 0.016, 0.45, 0.014, 0.003);
     box(freezer, purple, x - 0.06, y - 0.02, fd / 2 + 0.016, 0.32, 0.01, 0.003);
   }
-  const selection = box(
-    freezer,
-    purple.clone(),
-    0,
-    1.24,
-    fd / 2 + 0.014,
-    fw - 0.08,
-    0.025,
-    0.035,
-    'eleventh-freezer-selection',
-  );
-  selection.userData = { kind: 'stall', id: 'v-1112-f1-dumpling-kiosk', baseColor: '#57264e' };
   text(freezer, '自选水饺', 0, 0.4, fd / 2 + 0.011, 1.1, 0.1, '#eee3d8');
 
   // Keep trolleys in front of the section seams, outside the serving footprints.

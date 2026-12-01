@@ -43,8 +43,8 @@ function dispose(group: THREE.Object3D) {
 
 test('eighth-canteen records preserve real numbers, confirmed operating groups and unknown or inactive windows', () => {
   assert.equal(eighthCanteenFaces.length, 7);
-  assert.equal(eighthCanteenStalls.length, 15);
-  assert.equal(new Set(eighthCanteenStalls.map((row) => row.id)).size, 15);
+  assert.equal(eighthCanteenStalls.length, 14);
+  assert.equal(new Set(eighthCanteenStalls.map((row) => row.id)).size, 14);
   assert.deepEqual(
     eighthCanteenFaces.flatMap((face) => face.windowNumbers).sort((a, b) => a - b),
     Array.from({ length: 14 }, (_, i) => i + 1),
@@ -101,7 +101,12 @@ test('the north-up spatial mapping keeps 1–12 west-to-east, 13–14 south-to-n
     assert.equal(stall.position.rotationY, Math.PI / 2);
     assert.ok(Math.abs(stall.position.x + stall.position.depth / 2 - 12) < 1e-8);
   }
-  const freezer = eighthCanteenStalls.find((stall) => stall.id === eighthDumplingKiosk.id)!;
+  assert.equal(
+    eighthCanteenStalls.find((stall) => stall.id === eighthDumplingKiosk.id),
+    undefined,
+    'Dumpling freezer is a 3D fixture, not a selectable window stall',
+  );
+  const freezer = eighthDumplingKiosk;
   assert.equal(freezer.name, '水饺超市');
   assert.equal(freezer.position.rotationY, Math.PI / 2);
   assert.ok(
@@ -216,7 +221,7 @@ test('the actual eighth-canteen model retains real windows, an independent freez
     assert.ok(plan.visible && spatial.visible && roofs.every((roof) => !roof.visible));
     const freezer = group.getObjectByName('eighth-dumpling-kiosk');
     assert.ok(freezer);
-    assert.equal(freezer.userData.id, eighthDumplingKiosk.id);
+    assert.equal(freezer.userData.kind, 'fixture');
     assert.ok(freezer.position.z > 4, 'The actual freezer stands outside the long service row');
     const selectionMaterials = new Set<THREE.Material>();
     group.traverse((object) => {
@@ -227,7 +232,7 @@ test('the actual eighth-canteen model retains real windows, an independent freez
     });
     assert.equal(
       selectionMaterials.size,
-      15,
+      14,
       'Each selection highlight has an independent material',
     );
     for (const stall of numberedStalls) {

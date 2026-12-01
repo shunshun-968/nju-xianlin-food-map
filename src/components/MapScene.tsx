@@ -1208,17 +1208,11 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
           </div>
           <div className="fourth-view-note">
             {modeledCanteen?.style === 'ninth' ? (
-              <>第九食堂 · 双排店面 · 11 家店铺</>
+              <>第九食堂 · 11 家店铺</>
             ) : (
               <>
-                {modeledCanteen?.name} · {modeledCanteen?.faces.length} 个
-                {modeledCanteen?.style === 'sixth' || modeledCanteen?.style === 'faculty' ? '窗口区' : '牌坊面'} ·{' '}
+                {modeledCanteen?.name} ·{' '}
                 {modeledCanteen?.faces.reduce((total, face) => total + face.windowCount, 0)} 个窗口
-                {['eighth','eleventh','tenth'].includes(modeledCanteen?.style ?? '') ? ' · 独立水饺超市' : ''}
-                {['tenth', 'faculty'].includes(modeledCanteen?.style ?? '') ? ' · 左侧为北' : ''}
-                {modeledCanteen?.style === 'twelfth' || modeledCanteen?.style === 'eleventh'
-                  ? ' · 右侧为北'
-                  : ''}
               </>
             )}
           </div>

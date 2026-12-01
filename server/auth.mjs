@@ -150,7 +150,9 @@ export function createAuth(pool, cfg, fetchCas = fetch) {
     if (url.pathname === '/auth/session' && req.method === 'GET') {
       const user = await actor(req);
       return sendJson(res, 200, {
-        user: user ? { nickname: user.display_name, role: user.role } : null,
+        user: user
+          ? { nickname: user.display_name, role: user.role, avatarId: user.avatar_id ?? null }
+          : null,
         loginAvailable: active,
         writes: cfg.writes,
       });

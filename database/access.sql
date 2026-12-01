@@ -18,7 +18,13 @@ DO $$ BEGIN
     GRANT INSERT,UPDATE ON app.stall_profiles TO foodmap_interaction;
     GRANT INSERT,UPDATE,DELETE ON app.dishes TO foodmap_interaction;
     GRANT SELECT(id,display_name),UPDATE(display_name) ON app.users TO foodmap_interaction;
+    IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='users' AND column_name='avatar_id') THEN
+      GRANT SELECT(avatar_id,avatar_key),UPDATE(avatar_id,avatar_key) ON app.users TO foodmap_interaction;
+    END IF;
     GRANT SELECT,INSERT,UPDATE,DELETE ON app.comments,app.stall_likes,app.stall_favorites,app.upload_usage TO foodmap_interaction;
+    IF to_regclass('app.comment_likes') IS NOT NULL THEN
+      GRANT SELECT,INSERT,DELETE ON app.comment_likes TO foodmap_interaction;
+    END IF;
     GRANT SELECT,INSERT,DELETE ON app.media TO foodmap_interaction;
     REVOKE UPDATE ON app.media FROM foodmap_interaction;
     REVOKE ALL ON app.reports FROM foodmap_interaction;
@@ -31,6 +37,11 @@ DO $$ BEGIN
     GRANT EXECUTE ON FUNCTION app.public_nickname(uuid),app.like_count(text),
       app.start_web_session(text,text,text,timestamptz),app.read_web_session(text),app.end_web_session(text)
       TO foodmap_interaction;
+    IF to_regprocedure('app.public_avatar(uuid)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION app.public_avatar(uuid),app.public_avatar_key(uuid),
+        app.comment_like_count(uuid),app.user_received_likes(uuid)
+        TO foodmap_interaction;
+    END IF;
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN
       GRANT foodmap_interaction TO foodmap_api;
     END IF;

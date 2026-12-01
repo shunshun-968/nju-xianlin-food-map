@@ -9,8 +9,8 @@ import { FloatingSidebar } from './components/FloatingSidebar';
 import { DraggableDetailPanel } from './components/DraggableDetailPanel';
 import { AboutLetter } from './components/AboutLetter';
 import { LoadingProgress } from './components/LoadingProgress';
-import { southGateCartFoodNames, southGateCartStall } from './data/south-gate-cart';
-import { yifuKioskFoodNames, yifuKioskOfferings, yifuKioskServiceNote, yifuKioskStall } from './data/yifu-kiosk';
+import { southGateCartStall } from './data/south-gate-cart';
+import { yifuKioskOfferings, yifuKioskServiceNote, yifuKioskStall } from './data/yifu-kiosk';
 import { defaultNinanMealMode, ninanHutStall, type NinanMealMode } from './data/ninan-hut';
 import { NinanHutDetails } from './components/NinanHutDetails';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -22,12 +22,10 @@ import { useModelOverlayLayout } from './lib/use-model-overlay-layout';
 import { preloadSceneRoute } from './lib/scene-loading';
 import { catalogRepository } from './services/catalog';
 import { getIndoorCanteen, getIndoorWindow } from './data/indoor-canteens';
-import { eighthDumplingKiosk } from './data/eighth-canteen';
-import { tenthDumplingKiosk } from './data/tenth-canteen';
-import { eleventhDumplingKiosk } from './data/eleventh-canteen';
 import type { Catalog, MapTheme, View } from './domain';
 import { AccountPanel, useAccount, type AccountView } from './components/community/AccountPanel';
 import { DetailSheetHandle } from './components/community/DetailSheetHandle';
+import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { StallCommunity } from './components/community/StallCommunity';
 import { WindowEditor, WindowProfile } from './components/community/WindowProfile';
 import { communityAvailable } from './services/community';
@@ -46,6 +44,10 @@ export default function App() {
   const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
   const [contentEpoch, setContentEpoch] = useState(0);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
+  const [focusComment, setFocusComment] = useState<{ id: string; nonce: number } | null>(null);
+  const [activeDetailTab, setActiveDetailTab] = useState<'profile' | 'community'>('profile');
+  const detailScroll = useRef<HTMLDivElement>(null);
+  const communitySection = useRef<HTMLDivElement>(null);
   const refreshCatalog = () => setCatalogEpoch((n) => n + 1);
   const {
     view,
@@ -93,14 +95,10 @@ export default function App() {
   useModelOverlayLayout(mapArea);
   const [headerOpen, setHeaderOpen] = useState(true);
   const initialHeader = useRef(true);
-  useEffect(() => {
-    if (stallId) setHeaderOpen(true);
-  }, [stallId]);
   const exploreMap = useCallback(() => {
-    if (stallId || window.matchMedia('(max-width: 700px)').matches) return;
     initialHeader.current = false;
     setHeaderOpen(false);
-  }, [stallId]);
+  }, []);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
   const [detailExpanded, setDetailExpanded] = useState(false);
   const [writingComment, setWritingComment] = useState(false);
@@ -109,7 +107,15 @@ export default function App() {
   useEffect(() => {
     setDetailExpanded(false);
     setWritingComment(false);
+    if (!stallId) {
+      setFocusComment(null);
+      setActiveDetailTab('profile');
+    }
   }, [stallId, detailDocked]);
+  useEffect(() => {
+    if (detailDocked) return;
+    setActiveDetailTab(showCommunity ? 'community' : 'profile');
+  }, [showCommunity, detailDocked]);
   useEffect(() => {
     if (!showCommunity) setWritingComment(false);
   }, [showCommunity]);
@@ -135,7 +141,7 @@ export default function App() {
     window.dispatchEvent(new Event('foodmap:overlays'));
   }, [headerOpen, interfaceTheme]);
   const hideHeader = () => {
-    if (showInfo || accountView || stallId) return;
+    if (showInfo || accountView) return;
     if (
       document.activeElement instanceof HTMLElement &&
       header.current?.contains(document.activeElement)
@@ -272,7 +278,6 @@ export default function App() {
   const isYifuKiosk = venue?.id === 'v-yifu';
   const isNinanHut = venue?.id === 'v-hut';
   const isSingleWindowVenue = isSouthCart || isYifuKiosk || isNinanHut;
-  const cartFoodNames = southGateCartFoodNames[interfaceTheme === 'night' ? 'night' : 'day'];
   const modelWindowCount = indoorCanteen?.faces.reduce(
     (total, face) => total + face.windowCount,
     0,
@@ -335,7 +340,7 @@ export default function App() {
         ref={header}
         id="floating-header"
         className="header"
-        inert={!headerOpen}
+        inert={!headerOpen && !accountView}
         onPointerEnter={() => setHeaderOpen(true)}
         onPointerLeave={leaveDesktopHeader}
         onFocusCapture={() => setHeaderOpen(true)}
@@ -405,6 +410,15 @@ export default function App() {
           onContentChange={() => setContentEpoch((n) => n + 1)}
           stallName={(id) => data?.stalls.find((row) => row.id === id)?.name}
           openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }}
+          openComment={(targetStallId, targetCommentId) => {
+            const targetStall = data?.stalls.find((s) => s.id === targetStallId);
+            const targetFloor = data?.floors.find((f) => f.id === targetStall?.floorId);
+            if (targetStall && targetFloor) {
+              openStall(targetFloor.venueId, targetFloor.id, targetStall.id);
+              setShowCommunity(true);
+              setFocusComment({ id: targetCommentId, nonce: Date.now() });
+            }
+          }}
         />
       </header>
       <main className="workspace">
@@ -585,19 +599,6 @@ export default function App() {
                   </div>
                 ) : isSouthCart ? (
                   <div className="venue-description cart-description">
-                    <span className="tiny-tag">开棚营业 · 南门小餐车</span>
-                    <p>南大门西侧的小餐车，打开遮阳棚，看看柜台上今天有什么。</p>
-                    <h3>{interfaceTheme === 'night' ? '夜晚 · 炸串时间' : '白天 · 早餐时光'}</h3>
-                    <p>
-                      {interfaceTheme === 'night'
-                        ? '餐台亮起暖灯，肉串、香肠、蔬菜与豆制品摆上柜台。'
-                        : '汉堡、饭团与玉米，配上茶叶蛋和一杯咖啡。'}
-                    </p>
-                    <div className="cart-food-tags">
-                      {cartFoodNames.map((name) => (
-                        <span key={name}>{name}</span>
-                      ))}
-                    </div>
                     <button
                       className={`stall-card ${stallId === southGateCartStall.id ? 'selected' : ''}`}
                       onClick={() => setStallId(southGateCartStall.id)}
@@ -606,16 +607,9 @@ export default function App() {
                       <span className="stall-copy"><strong>{data?.stalls.find((row) => row.id === southGateCartStall.id && row.profile)?.name ?? '查看餐车窗口'}</strong></span>
                       <UiIcon name="chevron-right" size={16} />
                     </button>
-                    <p>点击餐车查看详情 · 单击右键进入旋转模式</p>
                   </div>
                 ) : isYifuKiosk ? (
                   <div className="venue-description cart-description">
-                    <span className="tiny-tag">B102 休闲食坊 · 一个售卖窗口</span>
-                    <p>红灯笼下的热餐台，窗边的木椅，还有亮着灯的饮品冰柜。</p>
-                    <h3>逸夫楼里的日常一餐</h3>
-                    <div className="cart-food-tags">
-                      {yifuKioskFoodNames.map((name) => <span key={name}>{name}</span>)}
-                    </div>
                     <button
                       className={`stall-card ${stallId === yifuKioskStall.id ? 'selected' : ''}`}
                       onClick={() => setStallId(yifuKioskStall.id)}
@@ -624,7 +618,6 @@ export default function App() {
                       <span className="stall-copy"><strong>{data?.stalls.find((row) => row.id === yifuKioskStall.id && row.profile)?.name ?? '查看售卖点窗口'}</strong></span>
                       <UiIcon name="chevron-right" size={16} />
                     </button>
-                    <p>点击售卖点查看详情 · 上方切换俯视图与 3D</p>
                   </div>
                 ) : (
                   <>
@@ -634,10 +627,10 @@ export default function App() {
                         {view.level === 'building'
                           ? '点击楼层进入'
                           : indoorCanteen?.style === 'ninth'
-                            ? '双排店面 · 11 家店铺'
+                            ? '11 家店铺'
                             : indoorCanteen
-                              ? `${indoorCanteen.faces.length} 个${indoorCanteen.style === 'sixth' ? '窗口区' : '牌坊'} · ${modelWindowCount} 个窗口${['eighth', 'eleventh', 'tenth'].includes(indoorCanteen.style) ? ' · 独立水饺超市' : ''}`
-                              : `${floor?.name} · 示例布局`}
+                              ? `${modelWindowCount} 个窗口`
+                              : `${floor?.name}`}
                       </span>
                     </div>
                     <div className="venue-list" ref={activeListRef}>
@@ -674,9 +667,6 @@ export default function App() {
                                 <span className="stall-number">
                                   {s.profile ? (s.profile.number ?? '待补充') : indoorCanteen?.style === 'fourth' ? (
                                     <UiIcon name="pin" size={19} />
-                                  ) : s.id === eighthDumplingKiosk.id ||
-                                  s.id === eleventhDumplingKiosk.id || s.id === tenthDumplingKiosk.id ? (
-                                    <UiIcon name="cart" size={19} />
                                   ) : (
                                     String(modelWindowNumber(s.id) ?? i + 1).padStart(2, '0')
                                   )}
@@ -692,14 +682,6 @@ export default function App() {
                 )}
               </>
             )}
-            <div className="sidebar-bottom">
-              <span className="mini-spark">
-                <UiIcon name="sparkles" size={22} />
-              </span>
-              <p>
-                一份慢慢完善的校园食记<small>菜单与真实评价，正在准备中。</small>
-              </p>
-            </div>
           </aside>
         </FloatingSidebar>
         <section
@@ -848,114 +830,53 @@ export default function App() {
               {writingComment && <p className="detail-writing-window">{detailTitle}</p>}
               {communityEnabled && (
                 <nav className="detail-section-nav" aria-label="窗口详情栏目">
-                  <button aria-pressed={!showCommunity} aria-controls="window-profile-section" onClick={() => setShowCommunity(false)}>
+                  <button
+                    aria-pressed={activeDetailTab === 'profile'}
+                    aria-controls="window-profile-section"
+                    onClick={() => {
+                      setActiveDetailTab('profile');
+                      detailScroll.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                  >
                     窗口资料
                   </button>
-                  <button aria-pressed={showCommunity} aria-controls="window-community-section" onClick={() => setShowCommunity(true)}>
+                  <button
+                    aria-pressed={activeDetailTab === 'community'}
+                    aria-controls="window-community-section"
+                    onClick={() => {
+                      setActiveDetailTab('community');
+                      communitySection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                  >
                     <UiIcon name="message" size={16} /> 评论与图片
                   </button>
                 </nav>
               )}
-              <div id="window-profile-section" hidden={showCommunity && communityAvailable()}>
-              {stall.profile ? <WindowProfile key={stall.id} stall={stall} /> : <>
-              {communityAvailable() && <small>{isModeledFloor || isSingleWindowVenue ? '初始采集资料 · 待核实' : '示例资料'}</small>}
-              {isNinanHut && <NinanHutDetails meal={ninanMeal} onMealChange={changeNinanMeal} />}
-              {isSouthCart && (
-                <>
-                  <p className="detail-location">南大门西侧 · 餐车售餐点</p>
-                  <h3>{interfaceTheme === 'night' ? '夜晚 · 炸串时间' : '白天 · 早餐时光'}</h3>
-                  <div className="cart-food-tags">
-                    {cartFoodNames.map((name) => <span key={name}>{name}</span>)}
-                  </div>
-                </>
-              )}
-              {isYifuKiosk && (
-                <>
-                  <p className="detail-location">逸夫楼 B102 · 休闲食坊</p>
-                  {yifuKioskOfferings.map((offering) => (
-                    <div key={offering.category}>
-                      <h3>{offering.category}</h3>
-                      <div className="cart-food-tags">
-                        {offering.names.map((name) => <span key={name}>{name}</span>)}
-                      </div>
-                    </div>
-                  ))}
-                  <p className="detail-location">{yifuKioskServiceNote}</p>
-                  <small>餐品信息来自现场招牌，实际供应以现场为准。</small>
-                </>
-              )}
-              {indoorCanteen && (
-                <p className="detail-location">
-                  {indoorCanteen.name} ·{' '}
-                  {indoorCanteen.style === 'ninth'
-                    ? '3F · 连续售餐区'
-                    : hasOfferings
-                      ? offeringWindow
-                        ? `${offeringWindow.windowNumbers.join('、')}号窗口 · 牌坊：${offeringWindow.signName}`
-                        : '独立水饺超市'
-                      : indoorCanteen.showWindowNumbers === false
-                        ? stallFace?.pickup
-                          ? '侧面取餐口'
-                          : stall.name.split(' · ').at(-1)
-                        : `${modelWindowNumber(stall.id)}号窗口`}
-                </p>
-              )}
-              {indoorCanteen?.style === 'ninth' && (
-                <div className="ninth-stall-info">
-                  <span className="tiny-tag">主营品类</span>
-                  <p>{stall.category}</p>
-                  {stall.id.includes('yue-qing-he') && <p>南面与西面是同一家店的连续转角柜台。</p>}
-                  {stall.id.includes('roujiamo') && <p>从门面进入内凹区域，点餐柜台位于里面。</p>}
-                  {stall.id.includes('pizza-hut') && (
-                    <p>玻璃门面与相邻 Pizza Hut 红色装饰墙属于同一家店。</p>
-                  )}
-                  <small>牌坊文字依实拍保留，具体菜单与价格待补充。</small>
-                </div>
-              )}
-              {hasOfferings && (
-                <>
-                  <h3>实际售卖</h3>
-                  <p>
-                    {stall.category === '待补充'
-                      ? '餐品信息待补充'
-                      : (offeringWindow?.offering ?? stall.category)}
-                  </p>
-                  {sharedNumbers.length > 1 && (
-                    <p className="detail-location">同一档口：{sharedNumbers.join('、')} 号窗口</p>
-                  )}
-                  {indoorCanteen?.style === 'minzu' && (offeringWindow?.windowNumber ?? 0) >= 8 && (
-                    <p className="detail-location">两组自选菜均可在 8、9、10 号窗口购买。</p>
-                  )}
-                  {stall.breakfast && (
-                    <p className="detail-location">供应早餐 · 暖心早餐专用窗口</p>
-                  )}
-                </>
-              )}
-              {!isModeledFloor && !isSingleWindowVenue && (
-                <>
-                  <p className="detail-location">
-                    {venue?.name} · {floor?.name}
-                  </p>
-                  <h3>
-                    菜单预览 <small>演示数据</small>
-                  </h3>
-                  {stall.dishes.map((d) => (
-                    <div className="dish" key={d.name}>
-                      <span>
-                        <strong>{d.name}</strong>
-                        <small>{d.description}</small>
-                      </span>
-                      <b>{d.price === null ? '待核实' : `¥${d.price}`}</b>
-                    </div>
-                  ))}
-                </>
-              )}
-              </>}
-              {stall.profile && stall.breakfast && <p>供应早餐</p>}
-              {account.user?.role === 'admin' && account.writes && <WindowEditor key={stall.id} id={stall.id} onPublished={refreshCatalog} />}
+              <div
+                className="detail-unified-body"
+                ref={detailScroll}
+                onScroll={
+                  !communityEnabled
+                    ? undefined
+                    : () => {
+                        const container = detailScroll.current;
+                        const comm = communitySection.current;
+                        if (!container || !comm) return;
+                        const commTop = comm.offsetTop - container.offsetTop;
+                        const next = container.scrollTop + 40 >= commTop ? 'community' : 'profile';
+                        setActiveDetailTab((prev) => (prev === next ? prev : next));
+                      }
+                }
+              >
+              <div id="window-profile-section">
+                <WindowProfile key={stall.id} stall={stall} />
+                {account.user?.role === 'admin' && account.writes && <WindowEditor key={stall.id} id={stall.id} onPublished={refreshCatalog} />}
               </div>
               {communityEnabled && (
-                <div id="window-community-section" hidden={!showCommunity}>
+                <div
+                  id="window-community-section"
+                  ref={communitySection}
+                >
                   <StallCommunity
                     stallId={stall.id}
                     account={account}
@@ -965,15 +886,17 @@ export default function App() {
                     expandDetail={() => setDetailExpanded(true)}
                     onWritingChange={setWritingComment}
                     onLogin={(forComment) => {
-                      setHeaderOpen(true);
                       setAccountView(forComment ? 'login' : 'account');
                     }}
                     onFavorite={refreshFavorites}
                     favoriteEpoch={favoriteEpoch}
                     contentEpoch={contentEpoch}
+                    focusComment={focusComment}
+                    onFocusConsumed={() => setFocusComment(null)}
                   />
                 </div>
               )}
+              </div>
             </aside>
             </DraggableDetailPanel>
           )}
@@ -986,6 +909,7 @@ export default function App() {
           night={interfaceTheme === 'night'}
         />
       )}
+      <ImageLightboxHost />
     </div>
   );
 }

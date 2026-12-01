@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { IndoorCanteenSpec } from '../data/indoor-canteens';
-import { facultyCanteenFaces } from '../data/faculty-canteen';
+import { facultyBuffetArea, facultyCanteenFaces } from '../data/faculty-canteen';
 import type { FourthCanteenModel } from './FourthCanteenModel';
 import { twelfthTextPlane } from './twelfth-canteen-signage';
 import { addFacultySignage } from './faculty-canteen-signage';
@@ -470,6 +470,76 @@ export function createFacultyCanteenModel(spec: IndoorCanteenSpec): FourthCantee
       number >= 2 && number <= 4 ? 1.25 : 0.75,
     );
     tag.userData = { ...tag.userData, kind: 'stall', id: `${face.faceId}-w1` };
+  }
+
+  // Abstract buffet zone north (-X) of window 7: no exterior reference photo yet,
+  // represented with a clean translucent architectural massing block + label.
+  {
+    const bp = facultyBuffetArea.position;
+    const bw = bp.width;
+    const bd = bp.depth;
+    const buffet = new THREE.Group();
+    buffet.name = 'faculty-buffet-abstract-zone';
+    buffet.position.set(bp.x, 0, bp.z);
+    spatial.add(buffet);
+
+    // Ground plinth / pad aligned with the main row
+    box(buffet, 0, 0.09, 0, bw, 0.18, bd, '#dcd6e4');
+    // Subtle schematic frame rails around the base
+    for (const side of [-1, 1]) {
+      box(buffet, (side * bw) / 2, 0.22, 0, 0.08, 0.08, bd, '#9e8eb0');
+      box(buffet, 0, 0.22, (side * bd) / 2, bw, 0.08, 0.08, '#9e8eb0');
+    }
+    // Minimal schematic serving tables inside the zone (visible in both plan & 3D)
+    box(buffet, 0, 0.62, 0.9, bw - 1.2, 0.88, 1.05, '#cfc5da');
+    box(buffet, 0, 0.62, -1.1, bw - 1.2, 0.88, 1.05, '#d9d2e2');
+
+    // Translucent abstract envelope shown in 3D mode to signify an unphotographed volume
+    const envelopeMat = new THREE.MeshStandardMaterial({
+      color: '#c8bcd8',
+      roughness: 0.6,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    const buffetEnvelope = new THREE.Group();
+    buffetEnvelope.name = 'faculty-buffet-envelope';
+    buffetEnvelope.userData.planHide = true;
+    overhead.push(buffetEnvelope);
+    buffet.add(buffetEnvelope);
+
+    const massing = new THREE.Mesh(cube, envelopeMat);
+    massing.position.set(0, 1.95, 0);
+    massing.scale.set(bw - 0.12, 3.55, bd - 0.12);
+    buffetEnvelope.add(massing);
+
+    // Clean top & corner structural lines for the abstract volume
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        box(buffetEnvelope, (sx * (bw - 0.12)) / 2, 1.95, (sz * (bd - 0.12)) / 2, 0.07, 3.55, 0.07, '#9e8eb0');
+      }
+    }
+    for (const sz of [-1, 1]) {
+      box(buffetEnvelope, 0, 3.72, (sz * (bd - 0.12)) / 2, bw - 0.05, 0.07, 0.07, '#9e8eb0');
+    }
+    for (const sx of [-1, 1]) {
+      box(buffetEnvelope, (sx * (bw - 0.12)) / 2, 3.72, 0, 0.07, 0.07, bd - 0.05, '#9e8eb0');
+    }
+
+    // Front 3D sign plaque
+    const frontSign = twelfthTextPlane('自助餐区域\n（示意）', bw - 0.8, 1.05, '#ffffff', '#7b6792');
+    frontSign.position.set(0, 3.05, bd / 2 + 0.04);
+    buffetEnvelope.add(frontSign);
+
+    // Front selection highlight strip matching the numbered windows
+    const buffetStrip = box(buffet, 0, 1.12, bd / 2 + 0.04, bw - 0.1, 0.025, 0.04, '#8d7b9c');
+    buffetStrip.material = buffetStrip.material.clone();
+    buffetStrip.userData = { kind: 'stall', id: facultyBuffetArea.id, baseColor: '#8d7b9c' };
+
+    // Plan-view label centered over the abstract buffet zone
+    const buffetTag = label('自助餐区域\n（示意）', bp.x, bp.z, bw - 0.6, 1.35);
+    buffetTag.userData = { ...buffetTag.userData, kind: 'stall', id: facultyBuffetArea.id };
   }
   const model: FourthCanteenModel = {
     group,

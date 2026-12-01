@@ -85,5 +85,4 @@ export const tenthCanteenStalls: Stall[] = [
       photoKey: null,
       dishes: [],
     })),
-  tenthDumplingKiosk,
 ];

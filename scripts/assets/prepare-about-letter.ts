@@ -11,10 +11,10 @@ const source = fileURLToPath(
 const target = fileURLToPath(
   new URL('../../src/assets/about/handwritten-letter-ink.webp', import.meta.url),
 );
-const width = 1010;
-const height = 1030;
+const width = 644;
+const height = 646;
 const input: Buffer = await sharp(source)
-  .extract({ left: 34, top: 342, width, height })
+  .extract({ left: 16, top: 164, width, height })
   .ensureAlpha()
   .raw()
   .toBuffer();

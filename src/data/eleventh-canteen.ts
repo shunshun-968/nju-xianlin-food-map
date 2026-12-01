@@ -113,5 +113,4 @@ export const eleventhCanteenStalls: Stall[] = [
           ],
     ),
   ),
-  eleventhDumplingKiosk,
 ];

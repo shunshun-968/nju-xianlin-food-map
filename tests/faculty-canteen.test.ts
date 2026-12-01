@@ -5,6 +5,7 @@ import { catalog } from '../src/data/catalog';
 import {
   FACULTY_CANTEEN_FLOOR_ID,
   FACULTY_LAYOUT,
+  facultyBuffetArea,
   facultyCanteenFaces,
   facultyCanteenStalls,
   facultyServiceNotes,
@@ -61,11 +62,26 @@ test('faculty route replaces the six demo stalls with seven independent photogra
     catalog.stalls.filter((row) => row.floorId === floor.id),
     facultyCanteenStalls,
   );
-  assert.equal(facultyCanteenStalls.length, 7);
-  assert.equal(new Set(facultyCanteenStalls.map((row) => row.id)).size, 7);
+  assert.equal(facultyCanteenStalls.length, 8);
+  assert.equal(new Set(facultyCanteenStalls.map((row) => row.id)).size, 8);
   assert.deepEqual(
-    facultyCanteenStalls.map((row) => getIndoorWindow(facultyCanteenSpec, row.id)?.windowNumber),
+    facultyCanteenStalls
+      .filter((row) => row.id !== facultyBuffetArea.id)
+      .map((row) => getIndoorWindow(facultyCanteenSpec, row.id)?.windowNumber),
     [1, 2, 3, 4, 5, 6, 7],
+  );
+  const buffet = facultyCanteenStalls.find((row) => row.id === facultyBuffetArea.id);
+  assert.ok(buffet);
+  assert.equal(buffet.name, '自助餐区域');
+  assert.equal(buffet.category, '自助餐');
+  assert.ok(
+    buffet.position.x + buffet.position.width / 2 <
+      byNumber(7).position.x - byNumber(7).position.width / 2,
+    'Abstract buffet zone should sit north (-X) of window 7 without overlapping',
+  );
+  assert.ok(
+    buffet.position.z - buffet.position.depth / 2 > FACULTY_LAYOUT.frontOffset,
+    'Abstract buffet zone should sit west (+Z) of the numbered row with clear spacing',
   );
   for (let number = 1; number <= 7; number++) {
     const stall = byNumber(number);
@@ -119,7 +135,8 @@ test('full kitchen footprints and facades select their actual windows independen
   const one = byNumber(1).position,
     two = byNumber(2).position;
   const passageX = (two.x + two.width / 2 + one.x - one.width / 2) / 2;
-  const orders = [facultyCanteenStalls, [4, 1, 7, 3, 6, 2, 5].map(byNumber)];
+  const buffetStall = facultyCanteenStalls.find((row) => row.id === facultyBuffetArea.id)!;
+  const orders = [facultyCanteenStalls, [4, 1, 7, 3, 6, 2, 5].map(byNumber).concat(buffetStall)];
   for (const stalls of orders) {
     const targets = createStallPickTargets(stalls, heights);
     const allocated = resources();
@@ -144,7 +161,10 @@ test('full kitchen footprints and facades select their actual windows independen
           for (const y of [0.05, 1.6, facultyCanteenSpec.facadeHeight! - 0.05])
             assert.equal(
               targets.pick(
-                new THREE.Raycaster(new THREE.Vector3(x, y, 3), new THREE.Vector3(0, 0, -1)),
+                new THREE.Raycaster(
+                  new THREE.Vector3(x, y, p.z + p.depth / 2 + 2),
+                  new THREE.Vector3(0, 0, -1),
+                ),
               ),
               stall.id,
             );

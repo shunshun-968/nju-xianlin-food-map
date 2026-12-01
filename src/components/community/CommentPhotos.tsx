@@ -3,6 +3,7 @@ import { UiIcon } from '../UiIcon';
 
 const accepted = ['image/jpeg', 'image/png', 'image/webp'];
 const photoLimit = 8 * 1024 * 1024;
+const maxPhotoCount = 4;
 
 function Preview({ file }: { file: File }) {
   const [url, setUrl] = useState('');
@@ -11,7 +12,7 @@ function Preview({ file }: { file: File }) {
     setUrl(image);
     return () => URL.revokeObjectURL(image);
   }, [file]);
-  return url && <img src={url} alt={file.name} />;
+  return url ? <img src={url} alt={file.name} /> : null;
 }
 
 export function CommentPhotos({
@@ -27,23 +28,9 @@ export function CommentPhotos({
 }) {
   const [error, setError] = useState('');
   const [dragging, setDragging] = useState(false);
-  const [showSources, setShowSources] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
-  const sources = useRef<HTMLDivElement>(null);
-  const sourceButton = useRef<HTMLButtonElement>(null);
   const photoFormats = useId();
-  const sourceOptions = useId();
-
-  useEffect(() => {
-    if (!showSources) return;
-    const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !sources.current?.contains(event.target))
-        setShowSources(false);
-    };
-    document.addEventListener('pointerdown', closeOutside);
-    return () => document.removeEventListener('pointerdown', closeOutside);
-  }, [showSources]);
 
   function add(list: FileList | null) {
     if (disabled || !list?.length) return;
@@ -51,8 +38,8 @@ export function CommentPhotos({
     const next = [...files, ...selected];
     if (selected.some((file) => !file.size || !accepted.includes(file.type))) {
       setError('请选择 JPEG、PNG 或 WebP 照片。');
-    } else if (next.length > 4) {
-      setError('一条评论最多添加 4 张照片。');
+    } else if (next.length > maxPhotoCount) {
+      setError(`一条评论最多添加 ${maxPhotoCount} 张照片。`);
     } else if (next.reduce((total, file) => total + file.size, 0) > photoLimit) {
       setError('照片合计不能超过 8 MB。');
     } else {
@@ -75,16 +62,7 @@ export function CommentPhotos({
         }}
       />
       {mobile ? (
-        <div
-          className="comment-photo-sources"
-          ref={sources}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || !showSources) return;
-            event.preventDefault();
-            setShowSources(false);
-            sourceButton.current?.focus();
-          }}
-        >
+        <div className="comment-photo-mobile-actions">
           <input
             ref={camera}
             type="file"
@@ -97,88 +75,64 @@ export function CommentPhotos({
             }}
           />
           <button
-            ref={sourceButton}
             type="button"
-            className="comment-photo-trigger"
-            aria-label="添加照片"
-            aria-expanded={showSources}
-            aria-controls={sourceOptions}
-            disabled={disabled}
-            onClick={() => setShowSources(!showSources)}
+            className="comment-photo-action-btn"
+            disabled={disabled || files.length >= maxPhotoCount}
+            onClick={() => input.current?.click()}
           >
-            <UiIcon name="plus" size={23} />
-            <span className="comment-photo-label">添加照片</span>
+            <UiIcon name="image" size={18} /> 从相册选取
           </button>
-          <div className="photo-source-options" id={sourceOptions} hidden={!showSources}>
-            <button
-              type="button"
-              onClick={() => {
-                setShowSources(false);
-                input.current?.click();
-              }}
-            >
-              <UiIcon name="image" size={19} /> 从相册选取
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowSources(false);
-                camera.current?.click();
-              }}
-            >
-              <UiIcon name="camera" size={19} /> 拍照
-            </button>
-          </div>
+          <button
+            type="button"
+            className="comment-photo-action-btn"
+            disabled={disabled || files.length >= maxPhotoCount}
+            onClick={() => camera.current?.click()}
+          >
+            <UiIcon name="camera" size={18} /> 拍照
+          </button>
         </div>
       ) : (
-        <details className="comment-photo-disclosure">
-          <summary>
-            <UiIcon name="image" size={17} />
-            添加照片{files.length ? `（${files.length}）` : ''}
-            <UiIcon className="comment-photo-chevron" name="chevron-right" size={14} />
-          </summary>
-          <div
-            className="comment-dropzone"
-            data-dragging={dragging}
-            onDragOver={(event) => {
-              if (!event.dataTransfer.types.includes('Files')) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
-              if (!disabled) setDragging(true);
-            }}
-            onDragLeave={(event) => {
-              if (
-                !(event.relatedTarget instanceof Node) ||
-                !event.currentTarget.contains(event.relatedTarget)
-              )
-                setDragging(false);
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
+        <div
+          className="comment-dropzone"
+          data-dragging={dragging}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+            if (!disabled) setDragging(true);
+          }}
+          onDragLeave={(event) => {
+            if (
+              !(event.relatedTarget instanceof Node) ||
+              !event.currentTarget.contains(event.relatedTarget)
+            )
               setDragging(false);
-              add(event.dataTransfer.files);
-            }}
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            add(event.dataTransfer.files);
+          }}
+        >
+          <button
+            type="button"
+            className="comment-drop-button"
+            aria-label="选择图片"
+            aria-describedby={photoFormats}
+            disabled={disabled || files.length >= maxPhotoCount}
+            onClick={() => input.current?.click()}
           >
-            <button
-              type="button"
-              className="comment-drop-button"
-              aria-label="选择图片"
-              aria-describedby={photoFormats}
-              disabled={disabled}
-              onClick={() => input.current?.click()}
-            >
-              <span className="comment-drop-icon">
-                <UiIcon name="upload" size={21} />
-              </span>
-              <strong>
-                选择图片<span className="comment-drop-hint">，或拖放到这里</span>
-              </strong>
-              <span className="comment-drop-formats" id={photoFormats}>
-                JPG、JPEG、PNG、WebP · 合计最多 8 MB
-              </span>
-            </button>
-          </div>
-        </details>
+            <span className="comment-drop-icon">
+              <UiIcon name="upload" size={21} />
+            </span>
+            <strong>
+              选择图片<span className="comment-drop-hint">，或拖放到这里</span>
+            </strong>
+            <span className="comment-drop-formats" id={photoFormats}>
+              JPG、JPEG、PNG、WebP · 最多 {maxPhotoCount} 张，合计不超过 8 MB
+            </span>
+          </button>
+        </div>
       )}
       {!!files.length && (
         <ul className="comment-photo-previews" aria-label="待发表照片">
@@ -194,7 +148,7 @@ export function CommentPhotos({
                   onChange(files.filter((_, position) => position !== index));
                 }}
               >
-                <UiIcon name="close" size={16} />
+                <UiIcon name="close" size={14} />
               </button>
             </li>
           ))}

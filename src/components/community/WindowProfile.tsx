@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { getStallPhotoKeys } from '../../data/window-photos';
 import { mediaUrl, type Stall } from '../../domain';
 import { change, request } from '../../services/community';
+import { UiIcon } from '../UiIcon';
+import { openImageLightbox } from './ImageLightbox';
 
 const sourceName = { verified: '已核实', unverified: '待核实', sample: '示例' };
 type Dish = { name: string; priceFen: number | null; description: string };
@@ -16,40 +19,145 @@ type Profile = {
 };
 
 export function WindowProfile({ stall }: { stall: Stall }) {
-  const photo = mediaUrl(stall.photoKey, import.meta.env.VITE_MEDIA_BASE_URL || '/media');
-  const [unavailablePhoto, setUnavailablePhoto] = useState<string | null>(null);
+  const mediaBase = import.meta.env.VITE_MEDIA_BASE_URL || '/media';
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  const photos = useMemo(() => {
+    const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys);
+    const urls: string[] = [];
+    for (const key of keys) {
+      try {
+        const url = mediaUrl(key, mediaBase);
+        if (url && !unavailable.includes(url)) urls.push(url);
+      } catch {
+        // Ignore invalid storage keys
+      }
+    }
+    return urls;
+  }, [stall.id, stall.photoKey, stall.photoKeys, mediaBase, unavailable]);
+
+  const total = photos.length;
+  const safeIndex = total ? Math.min(activeIndex, total - 1) : 0;
+
+  useEffect(() => {
+    setActiveIndex(0);
+    if (trackRef.current) trackRef.current.scrollLeft = 0;
+  }, [stall.id]);
+
+  function goTo(index: number) {
+    if (!total) return;
+    const next = ((index % total) + total) % total;
+    setActiveIndex(next);
+    const el = trackRef.current;
+    if (el && el.clientWidth > 0) {
+      el.scrollTo({ left: next * el.clientWidth, behavior: 'smooth' });
+    }
+  }
+
+  function handleScroll() {
+    const el = trackRef.current;
+    if (!el || el.clientWidth <= 0) return;
+    const next = Math.round(el.scrollLeft / el.clientWidth);
+    if (next >= 0 && next < total && next !== activeIndex) {
+      setActiveIndex(next);
+    }
+  }
+
+  const lightboxItems = useMemo(
+    () =>
+      photos.map((src, idx) => ({
+        src,
+        alt: total > 1 ? `${stall.name}窗口图片 (${idx + 1}/${total})` : `${stall.name}窗口图片`,
+      })),
+    [photos, stall.name, total],
+  );
+
   return (
-    <section className="window-profile" aria-label="官方窗口资料">
-      <p>
-        <small>{sourceName[stall.profile?.source ?? 'unverified']}</small> 窗口编号{' '}
-        {stall.profile?.number ?? '待补充'}
-      </p>
-      <h3>售卖内容</h3>
-      <p>{stall.category || '待补充'}</p>
-      <h3>菜品与价格</h3>
-      {stall.dishes.length ? (
-        stall.dishes.map((dish, index) => (
-          <div className="dish" key={`${dish.name}:${index}`}>
-            <span>
-              <strong>{dish.name}</strong>
-              <small>{dish.description}</small>
-            </span>
-            <b>{dish.price === null ? '待补充' : `¥${dish.price}`}</b>
+    <section className="window-profile window-profile-photo-only" aria-label="窗口图片">
+      {total > 0 ? (
+        <div className="window-carousel" role="region" aria-roledescription="carousel" aria-label={`${stall.name}窗口实拍图`}>
+          <div
+            ref={trackRef}
+            className="window-carousel-track"
+            onScroll={total > 1 ? handleScroll : undefined}
+          >
+            {photos.map((src, idx) => (
+              <button
+                key={src}
+                type="button"
+                className="window-carousel-slide"
+                aria-label={`查看大图：${stall.name}${total > 1 ? ` 第 ${idx + 1} 张` : ''}`}
+                onClick={() => openImageLightbox(lightboxItems, idx)}
+              >
+                <img
+                  loading={idx === 0 ? 'eager' : 'lazy'}
+                  src={src}
+                  alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
+                  onError={() =>
+                    setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]))
+                  }
+                />
+              </button>
+            ))}
           </div>
-        ))
+
+          {total > 1 && (
+            <>
+              <div className="window-carousel-counter" aria-live="polite">
+                {safeIndex + 1}/{total}
+              </div>
+              <button
+                type="button"
+                className="window-carousel-arrow is-prev"
+                aria-label="上一张图片"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goTo(safeIndex - 1);
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                className="window-carousel-arrow is-next"
+                aria-label="下一张图片"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  goTo(safeIndex + 1);
+                }}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 18l6-6-6-6" />
+                </svg>
+              </button>
+              <div className="window-carousel-dots" role="tablist" aria-label="切换窗口图片">
+                {photos.map((src, idx) => (
+                  <button
+                    key={src}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === safeIndex}
+                    aria-label={`第 ${idx + 1} 张图片`}
+                    className={idx === safeIndex ? 'window-carousel-dot is-active' : 'window-carousel-dot'}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      goTo(idx);
+                    }}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
       ) : (
-        <p>待补充</p>
-      )}
-      <h3>官方图片</h3>
-      {photo && photo !== unavailablePhoto ? (
-        <img
-          loading="lazy"
-          src={photo}
-          alt={`${stall.name}官方图片`}
-          onError={() => setUnavailablePhoto(photo)}
-        />
-      ) : (
-        <p>待补充</p>
+        <div className="window-photo-placeholder">
+          <UiIcon name="image" size={28} />
+          <span>窗口实拍图片待补充</span>
+        </div>
       )}
     </section>
   );

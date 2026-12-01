@@ -66,7 +66,7 @@ const venues: Venue[] = definitions.map((venue) => ({
   footprint: venueAnchors[venue.id].footprint,
   description:
     venue.id === 'v-10'
-      ? '第十食堂与二层教工食堂均已按现场照片建立内部窗口模型；教工食堂共 7 个编号窗口。模型尺寸为示意比例。'
+      ? '第十食堂与二层教工食堂均已按现场照片建立内部窗口模型；教工食堂共 7 个编号窗口，北侧另设抽象示意的自助餐区域。模型尺寸为示意比例。'
       : venue.id === 'v-456'
         ? '第四、第五、第六食堂分处一至三层。选择楼层，查看按照片建立的窗口模型；模型尺寸为示意比例。'
         : venue.id === 'v-891'
@@ -116,16 +116,14 @@ const floors = venues.flatMap((v) =>
         ? 22
         : `${v.id}-f${i + 1}` === YIFU_KIOSK_FLOOR_ID
           ? 5.8
-          : `${v.id}-f${i + 1}` === TENTH_CANTEEN_FLOOR_ID
-            ? 52
-            : `${v.id}-f${i + 1}` === ELEVENTH_CANTEEN_FLOOR_ID
-              ? 58
-              : [
-                    NINTH_CANTEEN_FLOOR_ID,
-                    TWELFTH_CANTEEN_FLOOR_ID,
-                    FACULTY_CANTEEN_FLOOR_ID,
-                  ].includes(`${v.id}-f${i + 1}`)
-                ? 48
+          : `${v.id}-f${i + 1}` === FACULTY_CANTEEN_FLOOR_ID
+            ? 60
+            : `${v.id}-f${i + 1}` === TENTH_CANTEEN_FLOOR_ID
+              ? 52
+              : `${v.id}-f${i + 1}` === ELEVENTH_CANTEEN_FLOOR_ID
+                ? 58
+                : [NINTH_CANTEEN_FLOOR_ID, TWELFTH_CANTEEN_FLOOR_ID].includes(`${v.id}-f${i + 1}`)
+                  ? 48
                 : confirmedFloorNames[`${v.id}-f${i + 1}`]
                   ? 44
                   : 32,

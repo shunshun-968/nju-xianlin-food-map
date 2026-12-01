@@ -20,7 +20,7 @@ function format(bytes) {
 export function createPhotoStorage(directory) {
   const root = resolve(directory);
   const location = (key) => {
-    if (!/^user\/[a-f0-9-]{36}\.webp$/.test(key)) throw fail(404, 'IMAGE_NOT_FOUND');
+    if (!/^(?:user|avatar)\/[a-f0-9-]{36}\.webp$/.test(key)) throw fail(404, 'IMAGE_NOT_FOUND');
     return join(root, key);
   };
   let processing = 0;
@@ -83,7 +83,57 @@ export function createPhotoStorage(directory) {
         processing--;
       }
     },
-    async read(key, res) {
+    async saveAvatar(photo) {
+      const contentType = photo.type;
+      if (!allowed.has(contentType)) throw fail(415, 'UNSUPPORTED_IMAGE');
+      if (photo.size > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
+      if (processing >= 3) throw fail(429, 'UPLOAD_BUSY');
+      processing++;
+      try {
+        const input = Buffer.from(await photo.arrayBuffer());
+        const kind = format(input);
+        if (!kind || `image/${kind}` !== contentType) throw fail(415, 'UNSUPPORTED_IMAGE');
+        let converted;
+        try {
+          const image = sharp(input, { limitInputPixels: maxPixels, failOn: 'warning' });
+          const metadata = await image.metadata();
+          if (
+            metadata.format !== kind ||
+            !metadata.width ||
+            !metadata.height ||
+            metadata.width > 6000 ||
+            metadata.height > 6000 ||
+            (metadata.pages ?? 1) !== 1
+          )
+            throw new Error('Unsupported dimensions or animation');
+          converted = await image
+            .rotate()
+            .resize(256, 256, { fit: 'cover', position: 'centre' })
+            .webp({ quality: 85 })
+            .toBuffer({ resolveWithObject: true });
+        } catch {
+          throw fail(422, 'INVALID_IMAGE');
+        }
+        const { data, info } = converted;
+        const id = randomUUID();
+        const key = `avatar/${id}.webp`;
+        await mkdir(join(root, 'avatar'), { recursive: true, mode: 0o700 });
+        const file = await open(location(key), 'wx', 0o600);
+        try {
+          await file.writeFile(data);
+          await file.sync();
+        } catch (error) {
+          await file.close();
+          await unlink(location(key)).catch(() => {});
+          throw error;
+        }
+        await file.close();
+        return { id, key, bytes: data.length, width: info.width, height: info.height };
+      } finally {
+        processing--;
+      }
+    },
+    async read(key, res, { immutable = false } = {}) {
       const file = await open(location(key), 'r').catch((error) => {
         if (error.code === 'ENOENT') throw fail(404, 'IMAGE_NOT_FOUND');
         throw error;
@@ -93,7 +143,7 @@ export function createPhotoStorage(directory) {
         res.writeHead(200, {
           'Content-Type': 'image/webp',
           'Content-Length': size,
-          'Cache-Control': 'private, no-store',
+          'Cache-Control': immutable ? 'public, max-age=31536000, immutable' : 'private, no-store',
           'X-Content-Type-Options': 'nosniff',
         });
         await pipeline(file.createReadStream({ autoClose: false }), res);
@@ -102,7 +152,7 @@ export function createPhotoStorage(directory) {
       }
     },
     async remove(key) {
-      if (!/^user\/[a-f0-9-]{36}\.webp$/.test(key)) return;
+      if (!/^(?:user|avatar)\/[a-f0-9-]{36}\.webp$/.test(key)) return;
       await unlink(location(key)).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
       });

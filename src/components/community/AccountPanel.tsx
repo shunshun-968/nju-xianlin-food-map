@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   change,
   communityAvailable,
@@ -6,10 +6,12 @@ import {
   request,
   startLogin,
   type Account,
+  type AccountStats,
   type Favorite,
 } from '../../services/community';
 import { ContentList } from './ContentList';
 import { ContentActions } from './StallCommunity';
+import { UserAvatar } from './UserAvatar';
 import { WindowEditor } from './WindowProfile';
 import { UiIcon } from '../UiIcon';
 
@@ -90,24 +92,46 @@ function FavoriteList({
     }
   }
   return (
-    <div className="community-feed">
+    <div className="xhs-fav-grid">
       {error && (
-        <p role="alert">
+        <p className="community-error xhs-grid-span" role="alert">
           {error} <button onClick={reload}>重试</button>
         </p>
       )}
-      {!error && !favorites && <p role="status">加载收藏中…</p>}
-      {favorites?.length === 0 && <p>暂无收藏。</p>}
+      {!error && !favorites && (
+        <p className="xhs-grid-span" role="status">
+          加载收藏中…
+        </p>
+      )}
+      {favorites?.length === 0 && (
+        <p className="community-empty xhs-grid-span">还没有收藏窗口，去地图上逛逛吧～</p>
+      )}
       {favorites?.map((row) => (
-        <article className="community-item" key={row.id}>
-          {row.available ? (
-            <button onClick={() => choose(row)}>
-              {row.name} · {row.venueName} {row.floorName}
+        <article className="xhs-fav-card" key={row.id}>
+          <div className="xhs-fav-body">
+            <span className="xhs-fav-place">
+              <UiIcon name="pin" size={13} />
+              {row.venueName || '仙林校区'} {row.floorName || ''}
+            </span>
+            {row.available ? (
+              <button type="button" className="xhs-fav-title" onClick={() => choose(row)}>
+                {row.name}
+              </button>
+            ) : (
+              <p className="xhs-fav-title is-offline">{row.name ?? '窗口已下线'}</p>
+            )}
+          </div>
+          <div className="xhs-fav-footer">
+            {row.available && (
+              <button type="button" className="xhs-fav-go" onClick={() => choose(row)}>
+                查看窗口
+                <UiIcon name="arrow-right" size={13} />
+              </button>
+            )}
+            <button type="button" className="xhs-text-btn" onClick={() => void remove(row.id)}>
+              取消收藏
             </button>
-          ) : (
-            <p>{row.name ?? '窗口已下线'}</p>
-          )}
-          <button onClick={() => void remove(row.id)}>移除收藏</button>
+          </div>
         </article>
       ))}
     </div>
@@ -180,6 +204,7 @@ export function AccountPanel({
   favoriteEpoch,
   reloadFavorites,
   openFavorite,
+  openComment,
   onPublished,
   onContentChange,
   stallName,
@@ -195,32 +220,58 @@ export function AccountPanel({
   favoriteEpoch: number;
   reloadFavorites: () => void;
   openFavorite: (favorite: Favorite) => void;
+  openComment: (stallId: string, commentId: string) => void;
   onPublished: () => void;
   onContentChange: () => void;
   stallName: (id: string) => string | undefined;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<'favorites' | 'mine' | 'windows'>('favorites');
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<'mine' | 'favorites' | 'windows'>('mine');
   const [version, setVersion] = useState(0);
+  const [stats, setStats] = useState<AccountStats | null>(null);
+  const [editingName, setEditingName] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nickname, setNickname] = useState('');
   const [busy, setBusy] = useState(false);
+
   const refresh = () => {
     setVersion((n) => n + 1);
     onContentChange();
   };
+
   useEffect(() => {
     if (!view) {
       dialog.current?.close();
       return;
     }
     setNotice(null);
-    setTab('favorites');
+    setEditingName(false);
+    setTab('mine');
     if (!dialog.current?.open) dialog.current?.showModal();
   }, [view]);
+
   useEffect(() => {
     setNickname(account.user?.nickname ?? '');
   }, [view, account.user?.nickname]);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = window.setTimeout(() => setNotice(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!view || !account.user) return;
+    const controller = new AbortController();
+    request<AccountStats>(`${api}/account/stats`, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setStats(data);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [view, account.user, version, favoriteEpoch]);
+
   async function perform(action: () => Promise<void>) {
     setBusy(true);
     setNotice(null);
@@ -232,29 +283,65 @@ export function AccountPanel({
       setBusy(false);
     }
   }
+
   function save(event: FormEvent) {
     event.preventDefault();
     void perform(async () => {
       await change(`${api}/account`, 'PATCH', { nickname });
       reloadAccount();
-      setNotice({ text: '昵称已保存。' });
+      onContentChange();
+      setEditingName(false);
+      setNotice({ text: '昵称已更新。' });
     });
   }
+
+  function handleAvatarChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    void perform(async () => {
+      const form = new FormData();
+      form.set('avatar', file);
+      await request<{ avatarId: string }>(`${api}/account/avatar`, { method: 'PUT', body: form });
+      reloadAccount();
+      refresh();
+      setNotice({ text: '头像已更新。' });
+    });
+  }
+
+  function resetAvatar() {
+    void perform(async () => {
+      await change(`${api}/account/avatar`, 'DELETE');
+      reloadAccount();
+      refresh();
+      setNotice({ text: '已恢复为首字默认头像。' });
+    });
+  }
+
   function logout() {
     void perform(async () => {
       await logoutAccount();
       onClose();
     });
   }
+
   return (
     <div className="header-account">
       <button className="account-entry" aria-haspopup="dialog" onClick={onOpen}>
-        <UiIcon name="user" size={16} />
+        {account.user ? (
+          <UserAvatar
+            nickname={account.user.nickname}
+            avatarId={account.user.avatarId}
+            size={24}
+          />
+        ) : (
+          <UiIcon name="user" size={16} />
+        )}
         <span>{account.user?.nickname || '登录'}</span>
       </button>
       <dialog
         ref={dialog}
-        className={`foodmap-dialog${account.user ? '' : ' login-dialog'}`}
+        className={`foodmap-dialog${account.user ? ' xhs-profile-dialog' : ' login-dialog'}`}
         aria-labelledby="account-title"
         onClose={() => {
           if (!dialog.current?.open) onClose();
@@ -265,67 +352,186 @@ export function AccountPanel({
       >
         <div className="community-buttons dialog-heading">
           <h2 id="account-title">
-            {account.user ? '我的食光' : mockLogin ? '模拟登录' : '校园账号登录'}
+            {account.user ? '个人主页' : mockLogin ? '模拟登录' : '校园账号登录'}
           </h2>
-          <button type="button" aria-label="关闭账号面板" onClick={onClose}>
+          <button type="button" className="xhs-close-btn" aria-label="关闭账号面板" onClick={onClose}>
             <UiIcon name="close" size={18} />
           </button>
         </div>
+        <div className="xhs-profile-scroll">
         {view &&
           (account.user ? (
-            <>
-              <form onSubmit={save} className="account-settings">
-                <label>
-                  昵称{' '}
+            <div className="xhs-profile">
+              <section className="xhs-profile-hero">
+                <div className="xhs-avatar-column">
+                  <button
+                    type="button"
+                    className="xhs-avatar-uploader"
+                    disabled={busy || !account.writes}
+                    aria-label="上传或更换头像"
+                    onClick={() => avatarInput.current?.click()}
+                  >
+                    <UserAvatar
+                      nickname={account.user.nickname}
+                      avatarId={account.user.avatarId}
+                      size={84}
+                    />
+                    {account.writes && (
+                      <span className="xhs-avatar-badge" aria-hidden="true">
+                        <UiIcon name="camera" size={14} />
+                      </span>
+                    )}
+                  </button>
                   <input
-                    value={nickname}
-                    onChange={(e) => setNickname(e.target.value)}
-                    maxLength={80}
-                    required
+                    ref={avatarInput}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    hidden
+                    onChange={handleAvatarChange}
                   />
-                </label>
-                {account.writes && <button disabled={busy}>保存</button>}
-                <button type="button" disabled={busy} onClick={logout}>
-                  退出登录
+                  {account.writes && account.user.avatarId && (
+                    <button
+                      type="button"
+                      className="xhs-avatar-reset"
+                      disabled={busy}
+                      onClick={resetAvatar}
+                    >
+                      恢复默认
+                    </button>
+                  )}
+                </div>
+
+                <div className="xhs-profile-meta">
+                  {editingName ? (
+                    <form onSubmit={save} className="xhs-name-form">
+                      <input
+                        value={nickname}
+                        onChange={(e) => setNickname(e.target.value)}
+                        maxLength={80}
+                        required
+                        autoFocus
+                        aria-label="新昵称"
+                      />
+                      <button className="xhs-send-pill" disabled={busy || !nickname.trim()}>
+                        保存
+                      </button>
+                      <button
+                        type="button"
+                        className="xhs-text-btn"
+                        disabled={busy}
+                        onClick={() => {
+                          setNickname(account.user?.nickname ?? '');
+                          setEditingName(false);
+                        }}
+                      >
+                        取消
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="xhs-name-row">
+                      <h3 className="xhs-profile-name">{account.user.nickname}</h3>
+                      {account.writes && (
+                        <button
+                          type="button"
+                          className="xhs-edit-chip"
+                          disabled={busy}
+                          onClick={() => setEditingName(true)}
+                        >
+                          编辑昵称
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="xhs-logout-btn"
+                        disabled={busy}
+                        onClick={logout}
+                      >
+                        退出登录
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="xhs-profile-stats">
+                    <span>
+                      <strong>{stats?.comments ?? 0}</strong> 评论
+                    </span>
+                    <span>
+                      <strong>{stats?.favorites ?? 0}</strong> 收藏
+                    </span>
+                    <span>
+                      <strong>{stats?.receivedLikes ?? 0}</strong> 获赞
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <div className="xhs-profile-tabs" role="tablist" aria-label="主页分区">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'mine'}
+                  aria-pressed={tab === 'mine'}
+                  onClick={() => setTab('mine')}
+                >
+                  评论
                 </button>
-              </form>
-              <div className="community-buttons account-nav">
-                <button aria-pressed={tab === 'favorites'} onClick={() => setTab('favorites')}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'favorites'}
+                  aria-pressed={tab === 'favorites'}
+                  onClick={() => setTab('favorites')}
+                >
                   收藏
                 </button>
-                <button aria-pressed={tab === 'mine'} onClick={() => setTab('mine')}>
-                  我的评论
-                </button>
                 {account.user.role === 'admin' && account.writes && (
-                  <button aria-pressed={tab === 'windows'} onClick={() => setTab('windows')}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'windows'}
+                    aria-pressed={tab === 'windows'}
+                    onClick={() => setTab('windows')}
+                  >
                     窗口维护
                   </button>
                 )}
               </div>
-              {tab === 'favorites' ? (
-                <FavoriteList
-                  epoch={favoriteEpoch}
-                  reload={reloadFavorites}
-                  choose={(row) => {
-                    onClose();
-                    openFavorite(row);
-                  }}
-                />
-              ) : tab === 'windows' ? (
-                <AdminWindows onPublished={onPublished} />
-              ) : (
-                <ContentList
-                  key={version}
-                  path={`${api}/mine/comments`}
-                  kind="comments"
-                  stallName={stallName}
-                  empty="还没有发表过评论。"
-                  actions={(item) => (
-                    <ContentActions item={item} account={account} refresh={refresh} />
-                  )}
-                />
-              )}
-            </>
+
+              <div className="xhs-profile-content">
+                {tab === 'favorites' ? (
+                  <FavoriteList
+                    epoch={favoriteEpoch}
+                    reload={() => {
+                      reloadFavorites();
+                      setVersion((n) => n + 1);
+                    }}
+                    choose={(row) => {
+                      onClose();
+                      openFavorite(row);
+                    }}
+                  />
+                ) : tab === 'windows' ? (
+                  <AdminWindows onPublished={onPublished} />
+                ) : (
+                  <ContentList
+                    key={version}
+                    path={`${api}/mine/comments`}
+                    kind="comments"
+                    layout="cards"
+                    stallName={stallName}
+                    onSelectCard={(item) => {
+                      if (!item.stallId) return;
+                      onClose();
+                      openComment(item.stallId, item.id);
+                    }}
+                    empty="还没有发表过评论，去窗口下分享第一条评价吧～"
+                    actions={(item) => (
+                      <ContentActions item={item} account={account} refresh={refresh} />
+                    )}
+                  />
+                )}
+              </div>
+            </div>
           ) : (
             <div className="login-content">
               {sessionLoading ? (
@@ -365,6 +571,7 @@ export function AccountPanel({
             {notice.text}
           </p>
         )}
+        </div>
       </dialog>
     </div>
   );

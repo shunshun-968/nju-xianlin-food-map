@@ -1,84 +1,314 @@
-/* 一次展开：纸团先松开，纸面分阶段舒展，笔迹最后进入阅读状态。 */
+/* 方案 A：火漆信封拆封 → 封盖 3D 翻折打开 → 手写信纸丝滑抽出舒展 → 信封退隐。 */
 .about-letter-unfold-stage {
   position: relative;
-  perspective: 1200px;
+  perspective: 1400px;
   width: 100%;
+  display: grid;
+  place-items: center;
 }
-.paper-unfold-ball {
+
+.about-envelope-shell {
   position: absolute;
-  z-index: 2;
   left: 50%;
   top: 50%;
-  width: 21%;
+  z-index: 2;
+  width: min(370px, 76%);
+  aspect-ratio: 1.48 / 1;
+  transform: translate(-50%, -50%);
+  transform-style: preserve-3d;
   pointer-events: none;
-  transform-origin: 50% 50%;
-  filter: drop-shadow(1px 3px 2px #38303920) drop-shadow(3px 9px 9px #3830391c);
-  animation: letter-ball-release 1200ms linear both;
+  will-change: transform, opacity;
+  animation: about-env-life 1500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-.paper-unfold-ball svg { display: block; width: 100%; height: auto; overflow: visible; }
-.paper-ball-light { stop-color: color-mix(in srgb, var(--letter-paper) 70%, white); }
-.paper-ball-base { stop-color: var(--letter-paper); }
-.paper-ball-shade { stop-color: color-mix(in srgb, var(--letter-paper) 82%, #625b53); }
-.paper-ball-face-light { fill: color-mix(in srgb, var(--letter-paper) 74%, white); }
-.paper-ball-face-mid { fill: color-mix(in srgb, var(--letter-paper) 94%, #80796f); }
-.paper-ball-face-shadow { fill: color-mix(in srgb, var(--letter-paper) 77%, #6b645c); }
-.paper-ball-face-deep { fill: color-mix(in srgb, var(--letter-paper) 65%, #655f59); }
-.paper-ball-fine-creases { stroke: #fffdf6; stroke-width: 0.65; opacity: 0.5; }
-.paper-ball-facet { transform-box: fill-box; transform-origin: center; }
-.paper-ball-facet-left { animation: letter-ball-left 1200ms ease-out both; }
-.paper-ball-facet-right { animation: letter-ball-right 1200ms ease-out both; }
+
+.about-env-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: linear-gradient(160deg, var(--env-inside), var(--env-body));
+  border: 1px solid var(--env-border);
+  box-shadow:
+    0 20px 44px rgba(24, 16, 30, 0.24),
+    0 4px 12px rgba(24, 16, 30, 0.12);
+  overflow: hidden;
+}
+
+.about-env-back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('../assets/about/paper-fiber-runtime.jpg') center / cover no-repeat;
+  opacity: 0.34;
+  mix-blend-mode: multiply;
+}
+
+.about-env-inner-slip {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 10%;
+  bottom: 10%;
+  border-radius: 2px;
+  background: var(--letter-paper);
+  box-shadow: 0 -2px 8px rgba(45, 36, 26, 0.12);
+  animation: about-slip-slide 420ms cubic-bezier(0.22, 0.85, 0.36, 1) 660ms forwards;
+}
+
+.about-env-inner-slip::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('../assets/about/paper-fiber-runtime.jpg') center / cover no-repeat;
+  opacity: 0.44;
+  mix-blend-mode: multiply;
+}
+
+.about-env-pocket {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 6px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.about-env-pocket-left {
+  position: absolute;
+  inset: 0;
+  background: var(--env-pocket-side);
+  clip-path: polygon(0 0, 52% 52%, 0 100%);
+}
+
+.about-env-pocket-right {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--env-pocket-side) 95%, #72604a);
+  clip-path: polygon(100% 0, 48% 52%, 100% 100%);
+}
+
+.about-env-pocket-bottom {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    var(--env-pocket) 0%,
+    color-mix(in srgb, var(--env-pocket) 92%, #72604a) 100%
+  );
+  clip-path: polygon(0 100%, 48% 47%, 52% 47%, 100% 100%);
+  filter: drop-shadow(0 -2px 4px rgba(52, 40, 28, 0.12));
+}
+
+.about-env-pocket-grain {
+  position: absolute;
+  inset: 0;
+  background: url('../assets/about/paper-fiber-runtime.jpg') center / cover no-repeat;
+  opacity: 0.36;
+  mix-blend-mode: multiply;
+}
+
+.about-env-postmark {
+  position: absolute;
+  left: 16px;
+  bottom: 13px;
+  z-index: 2;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: rgba(88, 66, 98, 0.56);
+  font-weight: 500;
+}
+
+.about-env-flap-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 58%;
+  z-index: 4;
+  transform-origin: 50% 0%;
+  transform-style: preserve-3d;
+  will-change: transform;
+  animation: about-flap-open 460ms cubic-bezier(0.26, 0.82, 0.32, 1) 420ms forwards;
+}
+
+.about-env-flap-front,
+.about-env-flap-back {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.about-env-flap-front {
+  background: linear-gradient(180deg, var(--env-flap) 0%, var(--env-body) 100%);
+  filter: drop-shadow(0 5px 8px rgba(48, 36, 26, 0.18));
+}
+
+.about-env-flap-front::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: url('../assets/about/paper-fiber-runtime.jpg') center / cover no-repeat;
+  opacity: 0.34;
+  mix-blend-mode: multiply;
+}
+
+.about-env-flap-back {
+  background: linear-gradient(
+    180deg,
+    var(--env-inside) 0%,
+    color-mix(in srgb, var(--env-inside) 86%, #6a5640) 100%
+  );
+  transform: rotateX(180deg);
+}
+
+.about-wax-seal {
+  position: absolute;
+  left: 50%;
+  top: 55%;
+  z-index: 6;
+  width: 54px;
+  height: 54px;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 4px 8px rgba(44, 18, 66, 0.36));
+  will-change: transform, opacity;
+  animation: about-seal-pop 520ms cubic-bezier(0.32, 0.08, 0.24, 1) 240ms forwards;
+}
+
 .about-letter-unfold-stage > .about-letter-paper-wrap {
+  grid-area: 1 / 1;
   transform-origin: 50% 50%;
-  animation: letter-sheet-expand 1200ms cubic-bezier(0.22, 0.65, 0.28, 1) both;
+  will-change: transform, opacity;
+  animation: about-letter-emerge 860ms cubic-bezier(0.18, 0.9, 0.26, 1) 700ms both;
 }
-.about-letter-unfold-stage .about-letter-paper {
-  animation: letter-sheet-outline 1200ms cubic-bezier(0.22, 0.65, 0.28, 1) both;
+
+.about-letter-unfold-stage .about-letter-handwriting {
+  animation: about-ink-settle 560ms ease-out 900ms both;
 }
-.about-letter-unfold-stage .about-letter-handwriting { animation: letter-ink-reveal 1200ms ease-out both; }
-@keyframes letter-ball-release {
-  0% { opacity: 0; transform: translate(-50%, -47%) rotate(-9deg) scale(0.92); }
-  10%, 24% { opacity: 1; transform: translate(-50%, -50%) rotate(-6deg) scale(1); }
-  39% { opacity: 0.4; transform: translate(-50%, -50%) rotate(-2deg) scale(1.6, 1.3); }
-  56% { opacity: 0; transform: translate(-50%, -50%) rotate(0deg) scale(2.35, 1.65); }
-  100% { opacity: 0; visibility: hidden; transform: translate(-50%, -50%) scale(2.35, 1.65); }
+
+/* 优雅收起退场 */
+.about-letter-backdrop.is-closing .about-letter-unfold-stage > .about-letter-paper-wrap {
+  animation: none;
+  opacity: 0;
+  transform: translateY(20px) scale(0.95) rotateZ(0.8deg);
+  transition: transform 260ms cubic-bezier(0.4, 0, 1, 1), opacity 240ms ease;
 }
-@keyframes letter-ball-left {
-  0%, 24% { transform: translate(0, 0) rotate(0deg); }
-  56%, 100% { transform: translate(-5px, -1px) rotate(-8deg); }
-}
-@keyframes letter-ball-right {
-  0%, 24% { transform: translate(0, 0) rotate(0deg); }
-  56%, 100% { transform: translate(5px, 2px) rotate(7deg); }
-}
-@keyframes letter-sheet-expand {
-  0%, 24% { opacity: 0; transform: scale(0.19, 0.2) rotateX(42deg) rotateY(-12deg) rotateZ(-6deg); }
-  39% { opacity: 1; transform: scale(0.35, 0.38) rotateX(24deg) rotateY(8deg) rotateZ(-3deg); }
-  62% { opacity: 1; transform: scale(0.68, 0.77) rotateX(12deg) rotateY(-4deg) rotateZ(1deg); }
-  84% { opacity: 1; transform: scale(0.96, 0.98) rotateX(2deg) rotateY(0deg) rotateZ(-0.2deg); }
-  100% { opacity: 1; transform: none; }
-}
-@keyframes letter-sheet-outline {
-  0%, 24% {
-    clip-path: polygon(23% 3%, 42% 10%, 55% 1%, 74% 10%, 89% 13%, 99% 32%, 91% 48%, 97% 70%, 89% 87%, 72% 92%, 57% 99%, 36% 91%, 19% 98%, 8% 78%, 2% 57%, 12% 33%);
+
+@keyframes about-env-life {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, calc(-50% + 26px)) scale(0.9) rotateX(12deg);
   }
-  48% {
-    clip-path: polygon(11% 5%, 30% 2%, 53% 6%, 74% 1%, 97% 8%, 92% 29%, 100% 52%, 94% 73%, 99% 95%, 75% 92%, 54% 100%, 29% 94%, 3% 97%, 7% 72%, 1% 48%, 5% 27%);
+  16% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotateX(0deg);
   }
-  80% {
-    clip-path: polygon(1% 0%, 25% 1%, 50% 0%, 75% 0%, 100% 1%, 99% 25%, 100% 50%, 100% 75%, 99% 100%, 75% 99%, 50% 100%, 25% 100%, 0% 99%, 1% 75%, 0% 50%, 0% 25%);
+  62% {
+    opacity: 1;
+    transform: translate(-50%, calc(-50% + 6px)) scale(1) rotateX(0deg);
   }
   100% {
-    clip-path: polygon(0% 0%, 25% 0%, 50% 0%, 75% 0%, 100% 0%, 100% 25%, 100% 50%, 100% 75%, 100% 100%, 75% 100%, 50% 100%, 25% 100%, 0% 100%, 0% 75%, 0% 50%, 0% 25%);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, calc(-50% + 68px)) scale(0.92) rotateX(-8deg);
   }
 }
-@keyframes letter-ink-reveal {
-  0%, 44% { opacity: 0; }
-  76%, 100% { opacity: 1; }
+
+@keyframes about-seal-pop {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(0deg);
+  }
+  38% {
+    opacity: 1;
+    transform: translate(-50%, -56%) scale(1.1) rotate(-6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -74%) scale(0.76) rotate(-14deg);
+  }
 }
+
+@keyframes about-flap-open {
+  0% {
+    transform: rotateX(0deg);
+    z-index: 4;
+  }
+  45% {
+    z-index: 4;
+  }
+  46% {
+    z-index: 1;
+  }
+  100% {
+    transform: rotateX(-176deg);
+    z-index: 1;
+  }
+}
+
+@keyframes about-slip-slide {
+  0% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(-48%);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-65%);
+    opacity: 0;
+  }
+}
+
+@keyframes about-letter-emerge {
+  0% {
+    opacity: 0;
+    transform: translateY(40px) scale(0.58) rotateX(14deg) rotateZ(-2deg);
+  }
+  34% {
+    opacity: 1;
+    transform: translateY(-16px) scale(0.78) rotateX(6deg) rotateZ(-0.8deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotateX(0deg) rotateZ(0deg);
+  }
+}
+
+@keyframes about-ink-settle {
+  0% {
+    opacity: 0.25;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+/* 手机端比例精修 */
+@media (max-width: 700px) {
+  .about-envelope-shell {
+    width: min(300px, 82vw);
+  }
+  .about-wax-seal {
+    width: 46px;
+    height: 46px;
+  }
+  .about-env-postmark {
+    left: 12px;
+    bottom: 10px;
+    font-size: 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .paper-unfold-ball { display: none; animation: none; }
-  .paper-ball-facet { animation: none; }
+  .about-envelope-shell {
+    display: none;
+    animation: none;
+  }
   .about-letter-unfold-stage > .about-letter-paper-wrap,
-  .about-letter-unfold-stage .about-letter-paper,
-  .about-letter-unfold-stage .about-letter-handwriting { animation: none; }
+  .about-letter-unfold-stage .about-letter-handwriting {
+    animation: none;
+    transition: none;
+  }
 }

@@ -54,8 +54,8 @@ test('eleventh canteen maps all 18 physical numbers, only the confirmed 17–18 
     eleventhCanteenFaces.flatMap((face) => face.windowNumbers),
     Array.from({ length: 18 }, (_, i) => i + 1),
   );
-  assert.equal(eleventhCanteenStalls.length, 18);
-  assert.equal(new Set(eleventhCanteenStalls.map((stall) => stall.id)).size, 18);
+  assert.equal(eleventhCanteenStalls.length, 17);
+  assert.equal(new Set(eleventhCanteenStalls.map((stall) => stall.id)).size, 17);
   assert.equal(byNumber(17), byNumber(18));
   assert.deepEqual(getIndoorWindow(eleventhCanteenSpec, byNumber(17).id)?.windowNumbers, [17, 18]);
   for (let i = 1; i < 17; i++) assert.notEqual(byNumber(i).id, byNumber(i + 1).id);
@@ -66,7 +66,7 @@ test('eleventh canteen maps all 18 physical numbers, only the confirmed 17–18 
   assert.equal(byNumber(17).category, '现点小炒');
   assert.equal(
     eleventhCanteenStalls.filter((stall) => stall.id === eleventhDumplingKiosk.id).length,
-    1,
+    0,
   );
   assert.equal(getIndoorWindow(eleventhCanteenSpec, eleventhDumplingKiosk.id), undefined);
   for (const stall of eleventhCanteenStalls) {
@@ -137,7 +137,7 @@ test('all physical windows ray-pick their intended shop in either view, while th
           new THREE.Vector3(0, -1, 0),
         ),
       ),
-      eleventhDumplingKiosk.id,
+      undefined,
     );
     assert.equal(
       targets.pick(new THREE.Raycaster(new THREE.Vector3(0, 20, 3), new THREE.Vector3(0, -1, 0))),
@@ -159,7 +159,7 @@ test('all physical windows ray-pick their intended shop in either view, while th
           freezerNormal.clone().negate(),
         ),
       ),
-      eleventhDumplingKiosk.id,
+      undefined,
     );
     assert.equal(
       targets.pick(
@@ -385,8 +385,7 @@ test('the real eleventh model retains photo-specific printed signs, physical cou
         );
         assert.equal(collect(freezer, (node) => node.name === 'freezer-glass-lid').length, 2);
         assert.ok(collect(freezer, (node) => node.name === 'dumpling-packet').length >= 6);
-        const selected = root.getObjectByName('eleventh-freezer-selection')!;
-        assert.equal(selected.userData.id, eleventhDumplingKiosk.id);
+        assert.equal(root.getObjectByName('eleventh-freezer-selection'), undefined);
         const trolleys = collect(root, (node) => node.name.startsWith('eleventh-tray-trolley-'));
         assert.equal(trolleys.length, 4);
         assert.ok(

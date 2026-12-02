@@ -1,4 +1,30 @@
 const storeName = 'attachments';
+const writes = new Map<string, Promise<void>>();
+
+export function savePhotoDraft(key: string, files: File[]) {
+  const pending = (writes.get(key) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => writePhotoDraft(key, files))
+    .catch((error) => {
+      if (files.length) throw error;
+    });
+  writes.set(key, pending);
+  void pending.then(
+    () => {
+      if (writes.get(key) === pending) writes.delete(key);
+    },
+    () => {},
+  );
+}
+
+export async function prepareCommentDraft(stallId: string | null) {
+  if (!stallId) return;
+  try {
+    await writes.get(`foodmap:comment:${stallId}:photos`);
+  } catch {
+    throw Error('当前浏览器无法保存草稿照片。请先移除照片，登录后再添加。');
+  }
+}
 
 function openDrafts() {
   return new Promise<IDBDatabase>((resolve, reject) => {
@@ -29,7 +55,7 @@ export async function readPhotoDraft(key: string): Promise<File[]> {
   }
 }
 
-export async function writePhotoDraft(key: string, files: File[]) {
+async function writePhotoDraft(key: string, files: File[]) {
   const previous = sessionStorage.getItem(key);
   if (!files.length) {
     sessionStorage.removeItem(key);

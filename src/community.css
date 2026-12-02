@@ -46,6 +46,9 @@
 .login-dialog {
   width: min(calc(100vw - 28px), 390px);
 }
+.foodmap-dialog.login-dialog .xhs-profile-scroll {
+  padding: 0;
+}
 .foodmap-dialog::backdrop {
   background: #271c3580;
 }
@@ -66,6 +69,54 @@
 .login-content p {
   margin: 0 0 12px;
   line-height: 1.6;
+}
+.foodmap-dialog .login-content .community-primary {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  justify-content: center;
+}
+.login-content .login-privacy {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-wrap: balance;
+}
+.xhs-campus-account {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.xhs-campus-account small {
+  margin-inline-start: 8px;
+  font-size: 11px;
+}
+.account-session-notice {
+  position: fixed;
+  z-index: 45;
+  inset: max(76px, calc(env(safe-area-inset-top) + 64px)) 14px auto auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 28px);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  box-shadow: 0 4px 14px #271c3526;
+}
+.account-session-notice button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
 }
 .account-settings {
   display: flex;
@@ -91,6 +142,15 @@
   height: min(calc(100dvh - 48px), var(--detail-panel-max-height, calc(100dvh - 48px)));
   max-height: none;
   overflow: hidden;
+}
+@media (min-width: 701px) {
+  .app.floating-shell.header-open .header {
+    z-index: 41;
+  }
+  .app.floating-shell.header-open
+    .detail-panel-anchor:not(.is-resized) > .detail-panel.detail-with-community {
+    height: min(calc(100dvh - 144px), var(--detail-panel-max-height, calc(100dvh - 144px)));
+  }
 }
 .detail-kicker {
   color: var(--muted);
@@ -1184,6 +1244,7 @@
 /* Xiaohongshu Pill Tabs */
 .xhs-profile-tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 10px;
@@ -1205,6 +1266,44 @@
   background: color-mix(in srgb, var(--line, #e5e0e7) 55%, transparent);
   color: var(--ink, #302b34);
   font-weight: 700;
+}
+
+.profile-reply.xhs-comment-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.profile-reply h3 {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.profile-reply-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.profile-reply-quote {
+  margin: 8px 0 10px;
+  padding-inline-start: 9px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.profile-reply-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.foodmap-dialog .profile-reply-actions button {
+  border-radius: 999px;
+}
+.foodmap-dialog .profile-reply-actions .is-liked {
+  color: var(--purple-dark);
 }
 
 /* Xiaohongshu 2-column Note Cards in Profile */

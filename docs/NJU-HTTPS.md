@@ -1,5 +1,11 @@
 # 仙林食光 HTTPS 对接记录
 
+## 当前接入状态
+
+据用户确认，`https://xlfm.nju.edu.cn/` 已通过校园网和学校 VPN 验收。BigIP `202.119.32.41` 使用学校通配证书终止 TLS，负责 HTTP 到 HTTPS 的 `302` 跳转，并以 HTTP 转发至 `10.28.130.175:80`。校方同时放行全体师生通过 CAS 登录，接受 `/backend/auth/cas/callback` 携带 `state` 查询参数。应用配置见 [校内 CAS 配置](COMMUNITY.md#校内-cas-配置)。
+
+## 历史探测记录
+
 2026-11-30 核对。学校分配的入口是 `https://xlfm.nju.edu.cn/`。虚拟机使用的 DNS 与公共 DNS 均返回 `202.119.32.41`。虚拟机和 Windows 访问 HTTP 均得到 BigIP `302`，指向同域名 HTTPS。虚拟机访问 HTTPS 时连接被重置，Windows 指定该 IP 并保留域名 SNI 后亦未取得证书或 HTTP 响应。需要在 BigIP 侧核对 443 入口和转发配置，当前探测无法定位重置发生在证书、虚拟服务、访问控制还是转发阶段。
 
 已通过交接的 SSH 核对虚拟机 `ubuntu2404`。宿主机 80、443、8080 和 18080 均未监听，Docker 无容器，Nginx、Apache 和 Caddy 的宿主服务均未运行。仓库 Compose 默认将容器内 Nginx 的 80 映射到宿主机 `127.0.0.1:8080`，这条绑定用于本机预览。跨主机的 BigIP 需要能路由到虚拟机内网地址上的约定端口。 [Compose 配置](../compose.yml)

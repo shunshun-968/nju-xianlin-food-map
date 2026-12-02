@@ -3,7 +3,8 @@ import { change, request, type Account, type Content } from '../../services/comm
 import { UiIcon } from '../UiIcon';
 import { CommentPhotos } from './CommentPhotos';
 import { ContentList } from './ContentList';
-import { readPhotoDraft, writePhotoDraft } from './photo-draft';
+import { readPhotoDraft, savePhotoDraft } from './photo-draft';
+import { readTextDraft, saveTextDraft } from './text-draft';
 import { UserAvatar } from './UserAvatar';
 
 const api = '/api/community';
@@ -22,11 +23,12 @@ export function ContentActions({
   const [value, setValue] = useState('');
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
+  const editKey = `foodmap:comment-edit:${item.id}`;
   if (!account.user || !account.writes) return null;
 
   function open(next: 'edit' | 'delete') {
     setFailure('');
-    setValue(item.body ?? '');
+    setValue(readTextDraft(editKey) ?? item.body ?? '');
     setMode(next);
   }
 
@@ -40,6 +42,7 @@ export function ContentActions({
         mode === 'edit' ? 'PATCH' : 'DELETE',
         mode === 'edit' ? { body: value.trim() } : undefined,
       );
+      saveTextDraft(editKey, null);
       setMode(null);
       refresh();
     } catch (error) {
@@ -69,7 +72,10 @@ export function ContentActions({
                 disabled={busy}
                 value={value}
                 maxLength={2000}
-                onChange={(event) => setValue(event.target.value)}
+                onChange={(event) => {
+                  setValue(event.target.value);
+                  saveTextDraft(editKey, event.target.value);
+                }}
               />
             </label>
           )}
@@ -85,6 +91,7 @@ export function ContentActions({
             onClick={() => {
               setMode(null);
               setFailure('');
+              if (mode === 'edit') saveTextDraft(editKey, null);
             }}
           >
             取消
@@ -122,26 +129,19 @@ export function StallCommunity({
   writing: boolean;
   expandDetail: () => void;
   onWritingChange: (writing: boolean) => void;
-  onLogin: (forComment?: boolean) => void;
+  onLogin: () => void;
   onFavorite: () => void;
   favoriteEpoch: number;
   contentEpoch: number;
-  focusComment?: { id: string; nonce: number } | null;
+  focusComment?: { id: string; nonce: number; single?: boolean } | null;
   onFocusConsumed?: () => void;
 }) {
   const path = `${api}/stalls/${encodeURIComponent(stallId)}`;
   const draftKey = `foodmap:comment:${stallId}`;
   const photoKey = `${draftKey}:photos`;
-  const [draft, setDraft] = useState(() => {
-    try {
-      return sessionStorage.getItem(draftKey) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [draft, setDraft] = useState(() => readTextDraft(draftKey) ?? '');
   const [photos, setPhotos] = useState<File[]>([]);
   const photosChanged = useRef(false);
-  const photoWrite = useRef(Promise.resolve());
   const [state, setState] = useState<State | null>(null);
   const [commentCount, setCommentCount] = useState<number | null>(null);
   const [tab, setTab] = useState<'comments' | 'images'>('comments');
@@ -160,7 +160,7 @@ export function StallCommunity({
   useEffect(() => {
     if (focusComment) {
       setTab('comments');
-      setCommentId(null);
+      setCommentId(focusComment.single ? focusComment.id : null);
     }
   }, [focusComment]);
 
@@ -210,20 +210,13 @@ export function StallCommunity({
 
   function saveDraft(value: string) {
     setDraft(value);
-    try {
-      if (value) sessionStorage.setItem(draftKey, value);
-      else sessionStorage.removeItem(draftKey);
-    } catch {
-      /* Current draft remains in memory. */
-    }
+    saveTextDraft(draftKey, value || null);
   }
 
   function savePhotos(files: File[]) {
     photosChanged.current = true;
     setPhotos(files);
-    const pending = photoWrite.current.catch(() => {}).then(() => writePhotoDraft(photoKey, files));
-    photoWrite.current = pending;
-    void pending.catch(() => {});
+    savePhotoDraft(photoKey, files);
   }
 
   async function interact(action: () => Promise<void>) {
@@ -258,18 +251,7 @@ export function StallCommunity({
     event.preventDefault();
     if (busy || !draft.trim()) return;
     if (!signedIn) {
-      setBusy(true);
-      try {
-        if (photos.length) await photoWrite.current;
-        onLogin(true);
-      } catch {
-        setNotice({
-          text: '当前浏览器无法在登录跳转时保存照片。请先登录，再添加照片。',
-          error: true,
-        });
-      } finally {
-        setBusy(false);
-      }
+      onLogin();
       return;
     }
     await interact(async () => {
@@ -373,25 +355,25 @@ export function StallCommunity({
         {commentId && (
           <div className="community-feed-title">
             <h3 className="community-feed-heading" ref={commentHeading} tabIndex={-1}>
-              原评论
+              讨论详情
             </h3>
             <button onClick={() => showTab('comments')}>查看全部评论</button>
           </div>
         )}
         <ContentList
-          key={`${tab}:${commentId ?? ''}:${signedIn}:${feedVersion}:${contentEpoch}`}
+          key={`${tab}:${commentId ?? ''}:${account.user?.draftScope ?? ''}:${feedVersion}:${contentEpoch}`}
           path={`${path}/${tab}${commentId ? `/${encodeURIComponent(commentId)}` : ''}`}
           kind={tab}
           single={!!commentId}
           account={account}
-          onLogin={() => onLogin()}
+          onLogin={onLogin}
           onSubmitReply={tab === 'comments' ? submitReply : undefined}
           onTotalCount={tab === 'comments' ? setCommentCount : undefined}
           focusComment={tab === 'comments' ? focusComment : null}
           onFocusConsumed={onFocusConsumed}
           onEmptyAction={tab === 'comments' && !commentId ? focusComposer : undefined}
           emptyActionLabel="抢首评"
-          label={tab === 'comments' ? (commentId ? '原评论' : '公开评论') : '公开用户图片'}
+          label={tab === 'comments' ? (commentId ? '讨论详情' : '公开评论') : '公开用户图片'}
           empty={tab === 'comments' ? '还没有评论哦' : '暂无评论配图。'}
           actions={(item) =>
             tab === 'images' && item.commentId ? (
@@ -432,7 +414,7 @@ export function StallCommunity({
             <div className="xhs-input-pill">
               {signedIn ? (
                 <UserAvatar
-                  nickname={account.user?.nickname}
+                  avatarColor={account.user?.avatarColor}
                   avatarId={account.user?.avatarId}
                   size={22}
                 />
@@ -470,7 +452,7 @@ export function StallCommunity({
                 className="xhs-send-pill"
                 disabled={busy || !draft.trim()}
               >
-                {busy ? '发送中' : signedIn ? '发送' : '登录发送'}
+                {busy ? '发送中' : signedIn ? '发送' : '登录后发送'}
               </button>
             ) : (
               <div className="xhs-bottom-actions">

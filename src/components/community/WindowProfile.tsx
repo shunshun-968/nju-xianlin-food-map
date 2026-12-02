@@ -4,6 +4,7 @@ import { mediaUrl, type Stall } from '../../domain';
 import { change, request } from '../../services/community';
 import { UiIcon } from '../UiIcon';
 import { openImageLightbox } from './ImageLightbox';
+import { readTextDraft, saveTextDraft } from './text-draft';
 
 const sourceName = { verified: '已核实', unverified: '待核实', sample: '示例' };
 type Dish = { name: string; priceFen: number | null; description: string };
@@ -163,8 +164,9 @@ export function WindowProfile({ stall }: { stall: Stall }) {
   );
 }
 
-export function WindowEditor({ id, onPublished }: { id: string; onPublished: () => void }) {
+export function WindowEditor({ id, draftScope, onPublished }: { id: string; draftScope: string; onPublished: () => void }) {
   const path = `/api/community/stalls/${encodeURIComponent(id)}/profile`;
+  const draftKey = `foodmap:window-profile:${draftScope}:${id}`;
   const [profile, setProfile] = useState<Profile | null>(null);
   const [open, setOpen] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -175,12 +177,25 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
     const controller = new AbortController();
     setMessage('');
     request<Profile>(path, { signal: controller.signal })
-      .then(setProfile)
+      .then((published) => {
+        if (controller.signal.aborted) return;
+        const draft = readTextDraft(draftKey);
+        try {
+          setProfile(draft ? JSON.parse(draft) : published);
+        } catch {
+          setProfile(published);
+        }
+      })
       .catch((error) => {
         if (!controller.signal.aborted) setMessage(error.message);
       });
     return () => controller.abort();
-  }, [path, open, retry]);
+  }, [draftKey, path, open, retry]);
+
+  function updateProfile(next: Profile) {
+    setProfile(next);
+    saveTextDraft(draftKey, JSON.stringify(next));
+  }
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!profile) return;
@@ -192,6 +207,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
         source: profile.source ?? 'unverified',
       });
       setProfile(result);
+      saveTextDraft(draftKey, null);
       onPublished();
       setMessage('窗口资料已发布。');
     } catch (error) {
@@ -201,13 +217,11 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
     }
   }
   function updateDish(index: number, patch: Partial<Dish>) {
-    setProfile(
-      (value) =>
-        value && {
-          ...value,
-          dishes: value.dishes.map((dish, i) => (i === index ? { ...dish, ...patch } : dish)),
-        },
-    );
+    if (!profile) return;
+    updateProfile({
+      ...profile,
+      dishes: profile.dishes.map((dish, i) => (i === index ? { ...dish, ...patch } : dish)),
+    });
   }
   return (
     <section className="window-editor">
@@ -222,7 +236,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
             <input
               value={profile.name ?? ''}
               maxLength={120}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+              onChange={(e) => updateProfile({ ...profile, name: e.target.value })}
             />
           </label>
           <label>
@@ -230,7 +244,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
             <input
               value={profile.number ?? ''}
               maxLength={24}
-              onChange={(e) => setProfile({ ...profile, number: e.target.value })}
+              onChange={(e) => updateProfile({ ...profile, number: e.target.value })}
             />
           </label>
           <label>
@@ -238,7 +252,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
             <textarea
               value={profile.offering ?? ''}
               maxLength={500}
-              onChange={(e) => setProfile({ ...profile, offering: e.target.value })}
+              onChange={(e) => updateProfile({ ...profile, offering: e.target.value })}
             />
           </label>
           <label>
@@ -247,7 +261,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
               placeholder="official/文件名.webp"
               value={profile.photoKey ?? ''}
               maxLength={100}
-              onChange={(e) => setProfile({ ...profile, photoKey: e.target.value })}
+              onChange={(e) => updateProfile({ ...profile, photoKey: e.target.value })}
             />
           </label>
           <label>
@@ -255,7 +269,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
             <select
               value={profile.source ?? 'unverified'}
               onChange={(e) =>
-                setProfile({ ...profile, source: e.target.value as Profile['source'] })
+                updateProfile({ ...profile, source: e.target.value as Profile['source'] })
               }
             >
               {Object.entries(sourceName).map(([key, label]) => (
@@ -269,7 +283,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
             <input
               type="checkbox"
               checked={profile.active}
-              onChange={(e) => setProfile({ ...profile, active: e.target.checked })}
+              onChange={(e) => updateProfile({ ...profile, active: e.target.checked })}
             />{' '}
             窗口在线
           </label>
@@ -312,7 +326,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
               <button
                 type="button"
                 onClick={() =>
-                  setProfile({ ...profile, dishes: profile.dishes.filter((_, i) => i !== index) })
+                  updateProfile({ ...profile, dishes: profile.dishes.filter((_, i) => i !== index) })
                 }
               >
                 移除菜品
@@ -322,7 +336,7 @@ export function WindowEditor({ id, onPublished }: { id: string; onPublished: () 
           <button
             type="button"
             onClick={() =>
-              setProfile({
+              updateProfile({
                 ...profile,
                 dishes: [...profile.dishes, { name: '', description: '', priceFen: null }],
               })

@@ -6,7 +6,11 @@
 
 只发布前端时，在离线 Compose 配置中设置 `FOODMAP_WEB_RELEASE` 指向新的 Web 镜像标签，`FOODMAP_API_RELEASE` 和 `FOODMAP_DB_RELEASE` 继续指向已有版本。使用原 Compose 项目、配置和数据卷，执行 `docker compose -f compose.yml -f deploy/compose.offline.yml up -d --no-deps --no-build --pull never web`。新增业务字段时再版本化调整 API 与数据库迁移。 [离线 Compose 配置](../deploy/compose.offline.yml)
 
-`003_community.sql` 建立校园账号会话和互动权限。`004_direct_comments.sql` 将新评论和配图设为直接公开，并撤除审核队列和举报端点。历史未公开内容保持原可见性，作者可在「我的评论」编辑后公开或删除。点赞与收藏以用户和窗口为联合主键，PUT/DELETE 支持重试。收藏和自己的评论按本人查询。数据库 RLS、事务角色与应用接口共同约束访问。网站公开昵称，不直接向浏览器返回校园账号或认证属性。
+`003_community.sql` 建立校园账号会话和互动权限。`004_direct_comments.sql` 将新评论和配图设为直接公开，并撤除审核队列和举报端点。历史未公开内容保持原可见性，作者可在「我的评论」编辑后公开或删除。点赞与收藏以用户和窗口为联合主键，PUT/DELETE 支持重试。收藏和自己的评论按本人查询。数据库 RLS、事务角色与应用接口共同约束访问。公开作者资料使用昵称和头像。CAS 返回的账号标识仅通过当前用户的 `/backend/auth/session` 返回，在本人个人主页展示。
+
+`009_account_profiles.sql` 按注册顺序分配编号。CAS 与模拟登录的新用户采用「食光用户1」「食光用户2」等默认昵称。已有账号按创建时间补齐编号，保留自定义昵称，并将旧默认昵称「食光用户」更新为带编号的昵称。六种默认「食」字头像颜色按编号轮换，修改昵称后仍显示原颜色。
+
+个人主页的「回复」按时间倒序展示其他用户回复给自己的公开内容。它包含原评论摘要，支持点赞，并可打开窗口中的对应回复。每次登录为浏览器建立独立的本站会话。同一南大账号可在多台设备使用同一份个人资料和收藏，退出只注销当前浏览器的本站会话。
 
 两位开发者在各自账号通过已获准的 CAS 首次登录后，由数据库管理员通过私有连接核对 `provider='nju-cas'` 和已确认的身份映射，仅将对应的 `app.users.role` 设为 `admin`。管理员可从账号面板的「窗口维护」选择窗口，包括已下线窗口。新资料发布后，当前页面重新读取目录，其它已打开的页面在回到前台或至多约 30 秒后重新读取。内容相同时复用原目录对象。
 
@@ -20,14 +24,21 @@
 
 隔离环境可设置 `FOODMAP_AUTH_MODE=mock`、`FOODMAP_ENV=isolated`、`FOODMAP_ENABLE_WRITES=1`，并为 `FOODMAP_SESSION_KEY` 生成一处仅供当前测试使用的随机值。模拟账号需同时满足隔离环境和 loopback 公开入口条件，`/backend/auth/login?mock=测试标识` 的标识使用 ASCII 字母、数字、连字符或下划线。测试分配管理员时只更新 `provider='isolated-mock'` 下的测试用户。
 
-在使用默认模拟账号 `visitor` 的本地验收站点上，可设置 `VITE_COMMUNITY_MOCK_LOGIN=1` 开启模拟登录界面，并将此账号的公开昵称设为「仙林体验员」。窗口链接附加 `#community` 可直接打开「评论与图片」。游客可写草稿和选照片，登录后回到同一窗口手动发表。桌面可将照片拖入添加区，手机点「添加照片」从系统相册选取。
+登录弹窗根据 `/backend/auth/session` 返回的模式显示对应按钮。默认模拟账号为 `visitor`。窗口链接附加 `#community` 可直接打开「评论与图片」。游客可写草稿和选照片，登录后回到同一窗口手动发表。回复、评论修改、昵称和窗口资料的草稿留在当前标签页，重新登录并打开对应表单时可继续编辑。桌面可将照片拖入添加区，手机点「添加照片」从系统相册选取。
 
 `npm test` 包含 CAS 协议边界测试，`npm run test:db` 用 `FOODMAP_TEST_DATABASE=1` 在初始化了目录的隔离数据库验证权限、并发、直接发表和配图存储。数据库恢复演练用的既有综合测试会留下合成备份数据，每轮全量测试从新的隔离库启动。
 
-## CAS 边界及上线条件
+## 校内 CAS 配置
 
-令牌由服务端使用信息中心批准的 HTTPS 校验端点验证。回调先核对浏览器发起登录的短时状态，再用登录时完全相同的 `service` 值验票。浏览器用 HttpOnly 会话 Cookie，正式 HTTPS 配置还会设置 Secure。游客可在原窗口输入评论草稿，原窗口链接和浏览器会话内的草稿在登录跳转后恢复。注销结束本站会话。服务端环境配置、反向代理、CAS 校验和公开目录应在独立预发布环境逐项验证。 [Apereo CAS 协议](https://apereo.github.io/cas/development/protocol/CAS-Protocol-Specification.html)
+正式域名 `https://xlfm.nju.edu.cn/` 通过校园网和学校 VPN 访问。学校已授权全体师生使用统一身份认证，并放行 `https://xlfm.nju.edu.cn/backend/auth/cas/callback?state=…`。应用使用配置的公开 HTTPS 地址生成 `service` 和 Secure、HttpOnly 会话 Cookie，适配 BigIP 在前端终止 TLS 的部署。回调先核对浏览器发起登录的短时状态，再用登录时完全相同的 `service` 值验票。注销仅结束仙林食光会话。学校统一身份认证维持自己的会话。
 
-生产默认 `FOODMAP_AUTH_MODE=disabled`、`FOODMAP_ENABLE_WRITES=0`。校方需确认 CAS 的 `/login`、服务票据校验端点、可用的稳定用户标识、服务登记标记及校园账号范围。拟定回调路径为 `/backend/auth/cas/callback`，实际 `service` 同时包含 43 字符的随机 `state` 查询参数。需要信息中心确认允许该固定路径附带状态参数，并对登录与验票采用一致的精确匹配。如果平台只接受无查询的固定字符串，先与信息中心确认受支持的状态绑定方式。边缘代理访问日志须对回调 URL 查询参数脱敏，项目自带 Nginx 已关闭 `/backend/auth/` 的访问日志。
+校内启用时，在 API 私有环境配置以下值，并设置随机的 `FOODMAP_SESSION_KEY`。`FOODMAP_ENABLE_WRITES=1` 开启评论、点赞、收藏及个人资料编辑。新版本需配套更新 Web、API 和数据库迁移。
 
-真实 CAS 联调需要可访问的 HTTPS 域名、可信证书、获准的校园内外访问范围、CAS 测试账号与 API 主机到校方校验端点的连通性。先完成 [接入验证](NJU-HTTPS.md)，据此提供可实际访问的站点和精确登记信息，再经审批开启互动写入。版本交付沿用离线镜像包，全量发布与生产卷变更另行确认。
+```dotenv
+PUBLIC_ORIGIN=https://xlfm.nju.edu.cn
+FOODMAP_AUTH_MODE=cas
+FOODMAP_CAS_LOGIN_URL=https://authserver.nju.edu.cn/authserver/login
+FOODMAP_CAS_VALIDATE_URL=https://authserver.nju.edu.cn/authserver/p3/serviceValidate
+```
+
+API 主机需可访问校方校验端点。校内端到端验收用校园账号核对跳转、原窗口及草稿恢复、本人账号显示和本站退出。外层代理日志须对回调查询参数脱敏，项目 Nginx 对 `/backend/auth/` 关闭访问日志。 [HTTPS 对接记录](NJU-HTTPS.md)

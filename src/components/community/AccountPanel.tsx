@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   change,
   communityAvailable,
-  mockLogin,
   request,
+  sessionRejected,
   startLogin,
   type Account,
   type AccountStats,
@@ -11,27 +11,78 @@ import {
 } from '../../services/community';
 import { ContentList } from './ContentList';
 import { ContentActions } from './StallCommunity';
+import { readTextDraft, saveTextDraft } from './text-draft';
 import { UserAvatar } from './UserAvatar';
 import { WindowEditor } from './WindowProfile';
 import { UiIcon } from '../UiIcon';
 
 const api = '/api/community';
-const anonymous: Account = { user: null, loginAvailable: false, writes: false };
+const anonymous: Account = { user: null, loginAvailable: false, loginMode: null, writes: false, expiresAt: null };
+const sessionKey = 'foodmap:was-signed-in';
+const expiredNotice = '登录会话已过期，请重新登录。';
+
+function rememberSession(signedIn: boolean) {
+  try {
+    if (signedIn) sessionStorage.setItem(sessionKey, '1');
+    else sessionStorage.removeItem(sessionKey);
+  } catch {
+    // The current tab can still track session changes in memory.
+  }
+}
 
 export function useAccount() {
   const [account, setAccount] = useState(anonymous);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(communityAvailable);
-  const [retry, reload] = useState(0);
+  const [notice, setNotice] = useState('');
+  const [retry, setRetry] = useState(0);
+  const reload = useCallback(() => setRetry((n) => n + 1), []);
   const sessionRequest = useRef<AbortController | null>(null);
+  const wasSignedIn = useRef(false);
+  useEffect(() => {
+    if (!communityAvailable()) return;
+    try {
+      wasSignedIn.current = sessionStorage.getItem(sessionKey) === '1';
+    } catch {
+      // This tab has no persisted session history.
+    }
+  }, []);
+  const clearUser = useCallback(() => {
+    wasSignedIn.current = false;
+    rememberSession(false);
+    setAccount((session) => ({ ...session, user: null, expiresAt: null }));
+  }, []);
+  const expireSession = useCallback(() => {
+    if (!wasSignedIn.current) return;
+    sessionRequest.current?.abort();
+    clearUser();
+    setNotice(expiredNotice);
+    reload();
+  }, [clearUser, reload]);
   useEffect(() => {
     if (!communityAvailable()) return;
     const onReturn = (event: PageTransitionEvent) => {
-      if (event.persisted) reload((n) => n + 1);
+      if (event.persisted) reload();
+    };
+    const onFocus = () => {
+      if (wasSignedIn.current) reload();
     };
     window.addEventListener('pageshow', onReturn);
-    return () => window.removeEventListener('pageshow', onReturn);
-  }, []);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener(sessionRejected, expireSession);
+    return () => {
+      window.removeEventListener('pageshow', onReturn);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener(sessionRejected, expireSession);
+    };
+  }, [expireSession, reload]);
+  useEffect(() => {
+    if (!account.expiresAt) return;
+    const remaining = Date.parse(account.expiresAt) - Date.now();
+    if (!Number.isFinite(remaining)) return;
+    const timeout = window.setTimeout(reload, Math.max(1000, remaining + 1000));
+    return () => window.clearTimeout(timeout);
+  }, [account.expiresAt, reload]);
   useEffect(() => {
     if (!communityAvailable()) return;
     const controller = new AbortController();
@@ -40,7 +91,13 @@ export function useAccount() {
     setError('');
     request<Account>('/auth/session', { signal: controller.signal })
       .then((session) => {
-        if (!controller.signal.aborted) setAccount(session);
+        if (controller.signal.aborted) return;
+        const signedIn = !!session.user;
+        if (wasSignedIn.current && !signedIn) setNotice(expiredNotice);
+        if (signedIn) setNotice('');
+        wasSignedIn.current = signedIn;
+        rememberSession(signedIn);
+        setAccount(session);
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(cause.message);
@@ -53,11 +110,12 @@ export function useAccount() {
   async function logout() {
     await change('/auth/logout', 'POST');
     sessionRequest.current?.abort();
-    setAccount((session) => ({ ...session, user: null }));
+    clearUser();
+    setNotice('已退出仙林食光。');
     setError('');
     setLoading(false);
   }
-  return { account, reload: () => reload((n) => n + 1), error, loading, logout };
+  return { account, reload, error, loading, logout, notice, dismissNotice: () => setNotice('') };
 }
 
 export type AccountView = 'account' | 'login';
@@ -138,7 +196,7 @@ function FavoriteList({
   );
 }
 
-function AdminWindows({ onPublished }: { onPublished: () => void }) {
+function AdminWindows({ onPublished, draftScope }: { onPublished: () => void; draftScope: string }) {
   const [rows, setRows] = useState<{ id: string; name: string; active: boolean }[] | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -182,6 +240,7 @@ function AdminWindows({ onPublished }: { onPublished: () => void }) {
         <WindowEditor
           key={id}
           id={id}
+          draftScope={draftScope}
           onPublished={() => {
             onPublished();
             setRetry((n) => n + 1);
@@ -199,6 +258,9 @@ export function AccountPanel({
   onClose,
   sessionLoading,
   sessionError,
+  sessionNotice,
+  loginError,
+  prepareLogin,
   reloadAccount,
   logoutAccount,
   favoriteEpoch,
@@ -215,25 +277,30 @@ export function AccountPanel({
   onClose: () => void;
   sessionLoading: boolean;
   sessionError: string;
+  sessionNotice: string;
+  loginError: string;
+  prepareLogin: () => Promise<void>;
   reloadAccount: () => void;
   logoutAccount: () => Promise<void>;
   favoriteEpoch: number;
   reloadFavorites: () => void;
   openFavorite: (favorite: Favorite) => void;
-  openComment: (stallId: string, commentId: string) => void;
+  openComment: (stallId: string, commentId: string, single?: boolean) => void;
   onPublished: () => void;
   onContentChange: () => void;
   stallName: (id: string) => string | undefined;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<'mine' | 'favorites' | 'windows'>('mine');
+  const [tab, setTab] = useState<'mine' | 'replies' | 'favorites' | 'windows'>('mine');
   const [version, setVersion] = useState(0);
   const [stats, setStats] = useState<AccountStats | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nickname, setNickname] = useState('');
   const [busy, setBusy] = useState(false);
+  const mockLogin = account.loginMode === 'mock';
+  const nicknameDraftKey = account.user ? `foodmap:nickname:${account.user.draftScope}` : null;
 
   const refresh = () => {
     setVersion((n) => n + 1);
@@ -252,8 +319,10 @@ export function AccountPanel({
   }, [view]);
 
   useEffect(() => {
-    setNickname(account.user?.nickname ?? '');
-  }, [view, account.user?.nickname]);
+    const draft = view && nicknameDraftKey ? readTextDraft(nicknameDraftKey) : null;
+    setEditingName(draft !== null);
+    setNickname(draft ?? account.user?.nickname ?? '');
+  }, [view, nicknameDraftKey, account.user?.nickname]);
 
   useEffect(() => {
     if (!notice || notice.error) return;
@@ -288,6 +357,7 @@ export function AccountPanel({
     event.preventDefault();
     void perform(async () => {
       await change(`${api}/account`, 'PATCH', { nickname });
+      if (nicknameDraftKey) saveTextDraft(nicknameDraftKey, null);
       reloadAccount();
       onContentChange();
       setEditingName(false);
@@ -314,7 +384,7 @@ export function AccountPanel({
       await change(`${api}/account/avatar`, 'DELETE');
       reloadAccount();
       refresh();
-      setNotice({ text: '已恢复为首字默认头像。' });
+      setNotice({ text: '已恢复默认头像。' });
     });
   }
 
@@ -330,7 +400,7 @@ export function AccountPanel({
       <button className="account-entry" aria-haspopup="dialog" onClick={onOpen}>
         {account.user ? (
           <UserAvatar
-            nickname={account.user.nickname}
+            avatarColor={account.user.avatarColor}
             avatarId={account.user.avatarId}
             size={24}
           />
@@ -352,7 +422,7 @@ export function AccountPanel({
       >
         <div className="community-buttons dialog-heading">
           <h2 id="account-title">
-            {account.user ? '个人主页' : mockLogin ? '模拟登录' : '校园账号登录'}
+            {account.user ? '个人主页' : mockLogin ? '本地模拟登录' : '登录仙林食光'}
           </h2>
           <button type="button" className="xhs-close-btn" aria-label="关闭账号面板" onClick={onClose}>
             <UiIcon name="close" size={18} />
@@ -372,7 +442,7 @@ export function AccountPanel({
                     onClick={() => avatarInput.current?.click()}
                   >
                     <UserAvatar
-                      nickname={account.user.nickname}
+                      avatarColor={account.user.avatarColor}
                       avatarId={account.user.avatarId}
                       size={84}
                     />
@@ -406,7 +476,10 @@ export function AccountPanel({
                     <form onSubmit={save} className="xhs-name-form">
                       <input
                         value={nickname}
-                        onChange={(e) => setNickname(e.target.value)}
+                        onChange={(e) => {
+                          setNickname(e.target.value);
+                          if (nicknameDraftKey) saveTextDraft(nicknameDraftKey, e.target.value);
+                        }}
                         maxLength={80}
                         required
                         autoFocus
@@ -420,6 +493,7 @@ export function AccountPanel({
                         className="xhs-text-btn"
                         disabled={busy}
                         onClick={() => {
+                          if (nicknameDraftKey) saveTextDraft(nicknameDraftKey, null);
                           setNickname(account.user?.nickname ?? '');
                           setEditingName(false);
                         }}
@@ -451,6 +525,11 @@ export function AccountPanel({
                     </div>
                   )}
 
+                  {account.user.campusAccount && (
+                    <p className="xhs-campus-account">
+                      南大账号 <bdi>{account.user.campusAccount}</bdi><small>仅自己可见</small>
+                    </p>
+                  )}
                   <div className="xhs-profile-stats">
                     <span>
                       <strong>{stats?.comments ?? 0}</strong> 评论
@@ -474,6 +553,15 @@ export function AccountPanel({
                   onClick={() => setTab('mine')}
                 >
                   评论
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === 'replies'}
+                  aria-pressed={tab === 'replies'}
+                  onClick={() => setTab('replies')}
+                >
+                  回复
                 </button>
                 <button
                   type="button"
@@ -511,7 +599,23 @@ export function AccountPanel({
                     }}
                   />
                 ) : tab === 'windows' ? (
-                  <AdminWindows onPublished={onPublished} />
+                  <AdminWindows onPublished={onPublished} draftScope={account.user.draftScope} />
+                ) : tab === 'replies' ? (
+                  <ContentList
+                    key={`replies:${account.user.draftScope}`}
+                    path={`${api}/mine/replies`}
+                    kind="comments"
+                    layout="inbox"
+                    label="收到的回复"
+                    empty="暂时还没有收到回复。"
+                    account={account}
+                    stallName={stallName}
+                    onSelectCard={(item) => {
+                      if (!item.stallId) return;
+                      onClose();
+                      openComment(item.stallId, item.id, true);
+                    }}
+                  />
                 ) : (
                   <ContentList
                     key={version}
@@ -534,6 +638,8 @@ export function AccountPanel({
             </div>
           ) : (
             <div className="login-content">
+              {loginError && !busy && <p className="community-error" role="alert">{loginError}</p>}
+              {sessionNotice && <p role="status">{sessionNotice}</p>}
               {sessionLoading ? (
                 <p role="status">正在检查登录状态…</p>
               ) : sessionError ? (
@@ -546,21 +652,25 @@ export function AccountPanel({
               ) : account.loginAvailable ? (
                 <>
                   <p>
-                    {mockLogin ? '使用本地测试账号「仙林体验员」。' : '使用南京大学统一身份认证。'}
+                    {mockLogin ? '使用本地测试账号体验评论、收藏和个人主页。' : '登录将在南京大学统一身份认证页面完成。'}
                   </p>
                   {view === 'login' && <p>登录后可回到这个窗口，继续编辑评论草稿。</p>}
                   <button
                     className="community-primary"
                     disabled={busy}
-                    onClick={() => void perform(startLogin)}
+                    onClick={() => void perform(async () => {
+                      await prepareLogin();
+                      await startLogin();
+                    })}
                   >
-                    {busy ? '正在登录…' : mockLogin ? '使用测试账号登录' : '前往统一身份认证'}
+                    {busy ? '正在跳转…' : mockLogin ? '使用测试账号登录' : '使用统一身份认证'}
                     <UiIcon name="arrow-right" size={16} />
                   </button>
                 </>
               ) : (
                 <p>校园账号登录暂未开放。</p>
               )}
+              <p className="login-privacy">请诸君放心，本网站不采用实名制，不向其他用户展示任何私人信息</p>
             </div>
           ))}
         {notice && (

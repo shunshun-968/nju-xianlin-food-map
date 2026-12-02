@@ -124,17 +124,26 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
   await status(401, post(`${endpoint}/comments`, null, { body: '游客评论' }));
   await status(401, call(`${prefix}/favorites`));
   const [owner, other, admin] = await Promise.all(identities.map(login));
+  const accounts = await Promise.all([owner, other, admin].map(async (token) =>
+    (await (await status(200, call('/backend/auth/session', token))).json()).user,
+  ));
+  const numbers = accounts.map(({ nickname }) => Number(nickname.match(/^食光用户(\d+)$/)?.[1]));
+  numbers.sort((a, b) => a - b);
+  assert.deepEqual(numbers, [numbers[0], numbers[0] + 1, numbers[0] + 2]);
+  const repeat = await login(identities[0]);
+  assert.deepEqual((await (await call('/backend/auth/session', repeat)).json()).user, accounts[0]);
   await db.query(
     "UPDATE app.users SET role='admin' WHERE id=(SELECT user_id FROM app.auth_identities WHERE subject=$1)",
     [identities[2]],
   );
   await status(200, patch(`${prefix}/account`, owner, { nickname: '窗口测试员' }));
   const account = await (await status(200, call('/backend/auth/session', owner))).json();
-  assert.deepEqual(account, {
-    user: { nickname: '窗口测试员', role: 'member' },
-    loginAvailable: true,
-    writes: true,
-  });
+  assert.deepEqual(account.user, { ...accounts[0], nickname: '窗口测试员' });
+  assert.equal(account.loginAvailable, true);
+  assert.equal(account.loginMode, 'mock');
+  assert.equal(account.writes, true);
+  assert.ok(Date.parse(account.expiresAt) > Date.now());
+  assert.equal('campusAccount' in account.user, false);
   await status(
     403,
     call(`${endpoint}/likes`, owner, {
@@ -147,6 +156,7 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
     Array.from({ length: 6 }, () => status(200, put(`${endpoint}/favorites`, owner))),
   );
   assert.deepEqual(await (await call(`${endpoint}/state`, owner)).json(), {
+    comments: 0,
     likes: 1,
     liked: true,
     saved: true,
@@ -176,7 +186,11 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
   const { id: comment } = await (
     await status(201, post(`${endpoint}/comments`, owner, { body: '第一条测试评论' }))
   ).json();
-  assert.equal((await feed('comments')).items[0].nickname, '窗口测试员');
+  const publicComment = (await feed('comments')).items[0];
+  assert.equal(publicComment.nickname, '窗口测试员');
+  assert.equal(publicComment.avatarColor, accounts[0].avatarColor);
+  assert.equal('campusAccount' in publicComment, false);
+  assert.equal('draftScope' in publicComment, false);
   assert.equal(
     (await (await call(`${prefix}/mine/comments`, owner)).json()).items[0].status,
     'approved',
@@ -259,12 +273,53 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
   assert.equal((await feed('images')).items.length, 0);
   assert.deepEqual(await readdir(join(photos, 'user')), []);
 
+  const repliesPath = `${prefix}/mine/replies`;
+  const readReplies = async (token, search = '') =>
+    (await status(200, call(repliesPath + search, token))).json();
+  await status(401, call(repliesPath));
+  const { id: replyTarget } = await (
+    await status(201, post(`${endpoint}/comments`, owner, { body: '等待回复的窗口评价' }))
+  ).json();
+  const sendReply = async (token, parentId, body) =>
+    (await status(201, post(`${endpoint}/comments`, token, { parentId, body }))).json();
+  const direct = await sendReply(other, replyTarget, '对你的窗口评价的回复');
+  const nested = await sendReply(admin, direct.id, '对楼中楼的回复');
+  await sendReply(owner, replyTarget, '自己的补充');
+  const ownerReplies = await readReplies(owner);
+  assert.deepEqual(ownerReplies.items.map(({ id }) => id), [direct.id]);
+  assert.equal(ownerReplies.items[0].parentExcerpt, '等待回复的窗口评价');
+  assert.equal(ownerReplies.items[0].nickname, accounts[1].nickname);
+  assert.equal(ownerReplies.items[0].stallId, stall);
+  assert.equal('campusAccount' in ownerReplies.items[0], false);
+  assert.deepEqual((await readReplies(other)).items.map(({ id }) => id), [nested.id]);
+  assert.deepEqual((await readReplies(admin)).items, []);
+  assert.equal((await (await status(200, call(`${endpoint}/comments/${nested.id}`, other))).json()).id, nested.id);
+  await status(200, put(`${prefix}/comments/${direct.id}/likes`, owner));
+  assert.equal((await readReplies(repeat)).items[0].liked, true);
+
+  await db.query(
+    `INSERT INTO app.comments(user_id,stall_id,body,parent_id,root_id,reply_to_user_id,status)
+     SELECT author.user_id,$3,concat('回复分页',n),$4,$4,recipient.user_id,'approved'
+     FROM app.auth_identities author, app.auth_identities recipient, generate_series(1,20) n
+     WHERE author.subject=$1 AND recipient.subject=$2`,
+    [identities[1], identities[0], stall, replyTarget],
+  );
+  const replyPage = await readReplies(owner);
+  const olderReplies = await readReplies(owner, `?before=${replyPage.next}`);
+  assert.equal(replyPage.items.length, 20);
+  assert.equal(new Set([...replyPage.items, ...olderReplies.items].map(({ id }) => id)).size, 21);
+  assert.equal(olderReplies.next, null);
+
   await status(200, put(`${endpoint}/profile`, admin, { ...profile, active: false }));
   assert(!(await readCatalog(db)).stalls.some((row) => row.id === stall));
+  assert.deepEqual((await readReplies(owner)).items, []);
   assert.equal((await (await call(`${prefix}/favorites`, owner)).json()).items[0].available, false);
   await status(200, remove(`${endpoint}/favorites`, owner));
   await status(200, remove(`${endpoint}/favorites`, owner));
   assert.deepEqual(await (await call(`${prefix}/favorites`, owner)).json(), { items: [] });
   await status(200, post('/backend/auth/logout', owner));
   assert.equal((await (await call('/backend/auth/session', owner)).json()).user, null);
+  const otherDevice = await (await status(200, call('/backend/auth/session', repeat))).json();
+  assert.notEqual(repeat, owner);
+  assert.deepEqual(otherDevice.user, account.user);
 });

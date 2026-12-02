@@ -11,6 +11,7 @@ import {
 import { UiIcon } from '../UiIcon';
 import { openImageLightbox } from './ImageLightbox';
 import { UserAvatar } from './UserAvatar';
+import { readTextDraft, saveTextDraft } from './text-draft';
 
 const api = '/api/community';
 
@@ -90,14 +91,17 @@ function CommentLikeButton({
 
 function InlineReplyBox({
   target,
+  draftScope,
   onSubmit,
   onCancel,
 }: {
   target: Content;
+  draftScope: string;
   onSubmit: (parentId: string, body: string) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [text, setText] = useState('');
+  const draftKey = `foodmap:reply:${draftScope}:${target.id}`;
+  const [text, setText] = useState(() => readTextDraft(draftKey) ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -109,13 +113,17 @@ function InlineReplyBox({
     setError('');
     try {
       await onSubmit(target.id, trimmed);
-      setText('');
-      onCancel();
+      closeReply();
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+
+  function closeReply() {
+    saveTextDraft(draftKey, null);
+    onCancel();
   }
 
   return (
@@ -127,10 +135,13 @@ function InlineReplyBox({
         disabled={busy}
         autoFocus
         placeholder={`回复 @${target.nickname || '食光用户'}…`}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          saveTextDraft(draftKey, e.target.value);
+        }}
       />
       <div className="xhs-reply-form-actions">
-        <button type="button" className="xhs-text-btn" disabled={busy} onClick={onCancel}>
+        <button type="button" className="xhs-text-btn" disabled={busy} onClick={closeReply}>
           取消
         </button>
         <button
@@ -183,7 +194,7 @@ function ThreadCommentRow({
       className={`xhs-comment-row${isReply ? ' is-reply' : ''}${highlighted ? ' is-highlighted' : ''}`}
     >
       <UserAvatar
-        nickname={item.nickname}
+        avatarColor={item.avatarColor}
         avatarId={item.avatarId}
         size={isReply ? 26 : 36}
         className="xhs-comment-avatar"
@@ -271,9 +282,10 @@ function ThreadCommentRow({
           </div>
         </div>
         {menuOpen && actionNode && <div className="xhs-comment-menu">{actionNode}</div>}
-        {activeReplyId === item.id && onSubmitReply && (
+        {activeReplyId === item.id && onSubmitReply && account?.user && (
           <InlineReplyBox
             target={item}
+            draftScope={account.user.draftScope}
             onSubmit={onSubmitReply}
             onCancel={onCancelReply}
           />
@@ -307,7 +319,7 @@ function ThreadItem({
   actions?: (item: Content) => ReactNode;
 }) {
   const replies = item.replies ?? [];
-  const hasFocusedReply = !!focusCommentId && replies.some((r) => r.id === focusCommentId);
+  const hasFocusedReply = replies.some((r) => r.id === focusCommentId || r.id === activeReplyId);
   const [expanded, setExpanded] = useState(hasFocusedReply);
   useEffect(() => {
     if (hasFocusedReply) setExpanded(true);
@@ -395,7 +407,7 @@ export function ContentList({
   label?: string;
   stallName?: (id: string) => string | undefined;
   single?: boolean;
-  layout?: 'thread' | 'cards';
+  layout?: 'thread' | 'cards' | 'inbox';
   account?: Account;
   onLogin?: () => void;
   onSubmitReply?: (parentId: string, body: string) => Promise<void>;
@@ -413,7 +425,8 @@ export function ContentList({
   const [failure, setFailure] = useState('');
   const [retry, retryNow] = useState(0);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
+  const replyTargetKey = `foodmap:reply-target:${account?.user?.draftScope}:${path}`;
+  const [activeReplyId, setActiveReplyId] = useState(() => readTextDraft(replyTargetKey));
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const lastScrolledNonce = useRef<number>(0);
 
@@ -534,7 +547,7 @@ export function ContentList({
                   {cover && item.body && <p className="xhs-note-excerpt">{item.body}</p>}
                   <div className="xhs-note-footer">
                     <span className="xhs-note-author">
-                      <UserAvatar nickname={item.nickname} avatarId={item.avatarId} size={18} />
+                      <UserAvatar avatarColor={item.avatarColor} avatarId={item.avatarId} size={18} />
                       <span>{item.nickname || '我'}</span>
                     </span>
                     <span className={`xhs-note-likes${(item.likes ?? 0) > 0 ? ' has-likes' : ''}`}>
@@ -595,7 +608,7 @@ export function ContentList({
             </button>
             <div className="xhs-photo-meta">
               <span className="xhs-note-author">
-                <UserAvatar nickname={item.nickname} avatarId={item.avatarId} size={20} />
+                <UserAvatar avatarColor={item.avatarColor} avatarId={item.avatarId} size={20} />
                 <span>{item.nickname || '食光用户'}</span>
               </span>
               {actions?.(item)}
@@ -635,21 +648,52 @@ export function ContentList({
       {!single && typeof result?.totalCount === 'number' && (
         <div className="xhs-comment-count">共 {result.totalCount} 条评论</div>
       )}
-      {result?.items.map((item) => (
-        <ThreadItem
-          key={item.id}
-          item={item}
-          highlightedId={highlightedId}
-          focusCommentId={focusComment?.id ?? null}
-          account={account}
-          onLogin={onLogin}
-          activeReplyId={activeReplyId}
-          onStartReply={onSubmitReply ? (target) => setActiveReplyId(target.id) : undefined}
-          onCancelReply={() => setActiveReplyId(null)}
-          onSubmitReply={onSubmitReply}
-          actions={actions}
-        />
-      ))}
+      {result?.items.map((item) => {
+        if (layout === 'inbox') {
+          const place = item.stallId && stallName?.(item.stallId);
+          return (
+            <article className="profile-reply xhs-comment-row" key={item.id}>
+              <UserAvatar avatarId={item.avatarId} avatarColor={item.avatarColor} size={36} />
+              <div className="xhs-comment-main">
+                <h3>{item.nickname || '食光用户'}</h3>
+                <div className="profile-reply-meta">
+                  <span>回复了你{place && ` · ${place}`}</span>
+                  {item.createdAt && <time dateTime={item.createdAt}>{formatShortDate(item.createdAt)}</time>}
+                </div>
+                <p className="xhs-comment-body">{item.body}</p>
+                {item.parentExcerpt && <blockquote className="profile-reply-quote">{item.parentExcerpt}</blockquote>}
+                <div className="profile-reply-actions">
+                  <button type="button" onClick={() => onSelectCard?.(item)}>
+                    <UiIcon name="message" size={15} /> 查看回复
+                  </button>
+                  {account?.writes && <CommentLikeButton item={item} account={account} />}
+                </div>
+              </div>
+            </article>
+          );
+        }
+        return (
+          <ThreadItem
+            key={item.id}
+            item={item}
+            highlightedId={highlightedId}
+            focusCommentId={focusComment?.id ?? null}
+            account={account}
+            onLogin={onLogin}
+            activeReplyId={activeReplyId}
+            onStartReply={onSubmitReply ? (target) => {
+              setActiveReplyId(target.id);
+              saveTextDraft(replyTargetKey, target.id);
+            } : undefined}
+            onCancelReply={() => {
+              setActiveReplyId(null);
+              saveTextDraft(replyTargetKey, null);
+            }}
+            onSubmitReply={onSubmitReply}
+            actions={actions}
+          />
+        );
+      })}
       {loading && <p role="status">加载中…</p>}
       {!loading && failure && (
         <p className="community-error" role="alert">

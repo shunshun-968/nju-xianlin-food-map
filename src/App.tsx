@@ -26,6 +26,7 @@ import type { Catalog, MapTheme, View } from './domain';
 import { AccountPanel, useAccount, type AccountView } from './components/community/AccountPanel';
 import { DetailSheetHandle } from './components/community/DetailSheetHandle';
 import { ImageLightboxHost } from './components/community/ImageLightbox';
+import { prepareCommentDraft } from './components/community/photo-draft';
 import { StallCommunity } from './components/community/StallCommunity';
 import { WindowEditor, WindowProfile } from './components/community/WindowProfile';
 import { communityAvailable } from './services/community';
@@ -34,17 +35,21 @@ import './community.css';
 // 校园地图是二维页面；进入建筑时才下载 Three.js 和三维场景。
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
 
-export default function App() {
+export default function App({ initialLoginError = '' }: { initialLoginError?: string }) {
   const [interfaceTheme, setInterfaceTheme] = useInterfaceTheme();
   const [data, setData] = useState<Catalog | null>(null),
     [error, setError] = useState('');
-  const { account, error: sessionError, loading: sessionLoading, reload: reloadAccount, logout } = useAccount();
-  const [accountView, setAccountView] = useState<AccountView | null>(null);
+  const { account, error: sessionError, loading: sessionLoading, reload: reloadAccount, logout,
+    notice: sessionNotice, dismissNotice } = useAccount();
+  const [accountView, setAccountView] = useState<AccountView | null>(() =>
+    initialLoginError ? (window.location.hash === '#community' ? 'login' : 'account') : null,
+  );
+  const [loginError, setLoginError] = useState(initialLoginError);
   const [favoriteEpoch, setFavoriteEpoch] = useState(0);
   const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
   const [contentEpoch, setContentEpoch] = useState(0);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
-  const [focusComment, setFocusComment] = useState<{ id: string; nonce: number } | null>(null);
+  const [focusComment, setFocusComment] = useState<{ id: string; nonce: number; single?: boolean } | null>(null);
   const [activeDetailTab, setActiveDetailTab] = useState<'profile' | 'community'>('profile');
   const detailScroll = useRef<HTMLDivElement>(null);
   const communitySection = useRef<HTMLDivElement>(null);
@@ -113,9 +118,14 @@ export default function App() {
     }
   }, [stallId, detailDocked]);
   useEffect(() => {
-    if (detailDocked) return;
-    setActiveDetailTab(showCommunity ? 'community' : 'profile');
-  }, [showCommunity, detailDocked]);
+    const container = detailScroll.current;
+    const section = communitySection.current;
+    if (showCommunity && section && container) {
+      const top = container.scrollTop + section.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      container.scrollTo({ top, behavior: 'instant' });
+      setActiveDetailTab('community');
+    }
+  }, [showCommunity, detailDocked, data, stallId]);
   useEffect(() => {
     if (!showCommunity) setWritingComment(false);
   }, [showCommunity]);
@@ -399,9 +409,18 @@ export default function App() {
           account={account}
           view={accountView}
           onOpen={() => setAccountView('account')}
-          onClose={() => setAccountView(null)}
+          onClose={() => {
+            setAccountView(null);
+            setLoginError('');
+          }}
           sessionLoading={sessionLoading}
           sessionError={sessionError}
+          sessionNotice={sessionNotice}
+          loginError={loginError}
+          prepareLogin={async () => {
+            await prepareCommentDraft(stallId);
+            if (stallId) setShowCommunity(accountView === 'login' || activeDetailTab === 'community');
+          }}
           reloadAccount={reloadAccount}
           logoutAccount={logout}
           favoriteEpoch={favoriteEpoch}
@@ -410,17 +429,25 @@ export default function App() {
           onContentChange={() => setContentEpoch((n) => n + 1)}
           stallName={(id) => data?.stalls.find((row) => row.id === id)?.name}
           openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }}
-          openComment={(targetStallId, targetCommentId) => {
+          openComment={(targetStallId, targetCommentId, single) => {
             const targetStall = data?.stalls.find((s) => s.id === targetStallId);
             const targetFloor = data?.floors.find((f) => f.id === targetStall?.floorId);
             if (targetStall && targetFloor) {
               openStall(targetFloor.venueId, targetFloor.id, targetStall.id);
               setShowCommunity(true);
-              setFocusComment({ id: targetCommentId, nonce: Date.now() });
+              setFocusComment({ id: targetCommentId, nonce: Date.now(), single });
             }
           }}
         />
       </header>
+      {sessionNotice && !accountView && (
+        <aside className="account-session-notice">
+          <span role="status">{sessionNotice}</span>
+          <button type="button" aria-label="关闭登录提示" onClick={dismissNotice}>
+            <UiIcon name="close" size={16} />
+          </button>
+        </aside>
+      )}
       <main className="workspace">
         <FloatingSidebar campus={view.level === 'campus'}>
           <aside className="sidebar">
@@ -862,15 +889,19 @@ export default function App() {
                         const container = detailScroll.current;
                         const comm = communitySection.current;
                         if (!container || !comm) return;
-                        const commTop = comm.offsetTop - container.offsetTop;
-                        const next = container.scrollTop + 40 >= commTop ? 'community' : 'profile';
+                        const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
+                        const commTop = comm.getBoundingClientRect().top - container.getBoundingClientRect().top;
+                        const next = commTop <= 40 || (remaining < 1 && container.scrollTop > 0)
+                          ? 'community' : 'profile';
                         setActiveDetailTab((prev) => (prev === next ? prev : next));
                       }
                 }
               >
               <div id="window-profile-section">
                 <WindowProfile key={stall.id} stall={stall} />
-                {account.user?.role === 'admin' && account.writes && <WindowEditor key={stall.id} id={stall.id} onPublished={refreshCatalog} />}
+                {account.user?.role === 'admin' && account.writes && (
+                  <WindowEditor key={account.user.draftScope} id={stall.id} draftScope={account.user.draftScope} onPublished={refreshCatalog} />
+                )}
               </div>
               {communityEnabled && (
                 <div
@@ -885,9 +916,7 @@ export default function App() {
                     writing={detailDocked && writingComment}
                     expandDetail={() => setDetailExpanded(true)}
                     onWritingChange={setWritingComment}
-                    onLogin={(forComment) => {
-                      setAccountView(forComment ? 'login' : 'account');
-                    }}
+                    onLogin={() => setAccountView('login')}
                     onFavorite={refreshFavorites}
                     favoriteEpoch={favoriteEpoch}
                     contentEpoch={contentEpoch}

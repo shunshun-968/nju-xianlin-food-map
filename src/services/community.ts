@@ -3,9 +3,14 @@ export type Account = {
     nickname: string;
     role: 'member' | 'moderator' | 'admin';
     avatarId?: string | null;
+    avatarColor?: number | null;
+    draftScope: string;
+    campusAccount?: string;
   } | null;
   loginAvailable: boolean;
+  loginMode: 'mock' | 'cas' | null;
   writes: boolean;
+  expiresAt: string | null;
 };
 export type AccountStats = {
   comments: number;
@@ -19,6 +24,7 @@ export type Content = {
   id: string;
   nickname?: string | null;
   avatarId?: string | null;
+  avatarColor?: number | null;
   body?: string;
   createdAt?: string;
   own?: boolean;
@@ -29,6 +35,7 @@ export type Content = {
   commentId?: string | null;
   images?: CommentImage[];
   parentId?: string | null;
+  parentExcerpt?: string;
   rootId?: string | null;
   replyToNickname?: string | null;
   likes?: number;
@@ -80,9 +87,35 @@ function apiBase() {
 }
 
 export const communityAvailable = () => apiBase() !== null;
-export const mockLogin =
-  import.meta.env.VITE_COMMUNITY_MOCK_LOGIN === '1' &&
-  ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+export const sessionRejected = 'foodmap:session-rejected';
+const loginReturnKey = 'foodmap:login-return';
+
+export function readLoginError(): string {
+  const url = new URL(window.location.href);
+  const status = url.searchParams.get('authError');
+  let previous: string | null = null;
+  try {
+    previous = sessionStorage.getItem(loginReturnKey);
+    sessionStorage.removeItem(loginReturnKey);
+  } catch {
+    // The server's signed return path works without browser storage.
+  }
+  if (!status) return '';
+  url.searchParams.delete('authError');
+  const fallback = previous?.startsWith('/') ? new URL(previous, url.origin) : null;
+  window.history.replaceState(
+    window.history.state,
+    '',
+    status === 'expired' && !url.search && !url.hash && fallback?.origin === url.origin
+      ? fallback
+      : url,
+  );
+  return status === 'expired'
+    ? '登录请求已过期，请重新登录。'
+    : status === 'unavailable'
+      ? '暂时无法完成登录，请稍后重试。'
+      : '统一身份认证未完成，请重新登录。';
+}
 
 export function imageUrl(id: string) {
   return `${apiBase()}/api/community/images/${encodeURIComponent(id)}/file`;
@@ -102,7 +135,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     },
   );
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw Error(labels[data?.error] ?? `服务暂不可用（${res.status}）`);
+  if (!res.ok) {
+    if (res.status === 401 && data?.error === 'LOGIN_REQUIRED')
+      window.dispatchEvent(new Event(sessionRejected));
+    throw Error(labels[data?.error] ?? `服务暂不可用（${res.status}）`);
+  }
   if (data === null) throw Error('服务响应异常，请稍后重试。');
   return data as T;
 }
@@ -127,23 +164,12 @@ export async function startLogin() {
   if (!session.loginAvailable) throw Error(labels.LOGIN_UNAVAILABLE);
   const { pathname, search, hash } = window.location;
   const url = new URL(`${base}/auth/login`);
-  url.searchParams.set('return', `${pathname}${search}${hash}`);
-  if (mockLogin) {
-    // 本地模拟回调同源，可在离开草稿之前显示登录错误。
-    const result = await fetch(url, {
-      credentials: 'same-origin',
-      mode: 'same-origin',
-    }).catch(() => {
-      throw Error('无法连接模拟登录服务，请重试。');
-    });
-    if (!result.ok) {
-      const data = await result.json().catch(() => null);
-      throw Error(labels[data?.error] ?? '模拟登录失败，请重试。');
-    }
-    const signedIn = await request<Account>('/auth/session');
-    if (!signedIn.user) throw Error('未建立登录会话，请重试。');
-    window.location.reload();
-    return;
+  const returnPath = `${pathname}${search}${hash}`;
+  url.searchParams.set('return', returnPath);
+  try {
+    sessionStorage.setItem(loginReturnKey, returnPath);
+  } catch {
+    // Return navigation is also stored in the server's signed login flow.
   }
   window.location.assign(url.href);
 }

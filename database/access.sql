@@ -42,6 +42,9 @@ DO $$ BEGIN
         app.comment_like_count(uuid),app.user_received_likes(uuid)
         TO foodmap_interaction;
     END IF;
+    IF to_regprocedure('app.public_avatar_color(uuid)') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION app.public_avatar_color(uuid) TO foodmap_interaction;
+    END IF;
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN
       GRANT foodmap_interaction TO foodmap_api;
     END IF;

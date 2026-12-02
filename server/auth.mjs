@@ -24,7 +24,9 @@ export function authSettings(env) {
     throw new Error('PUBLIC_ORIGIN must be a web origin');
   if (
     mode === 'mock' &&
-    (!['local', 'isolated'].includes(env.FOODMAP_ENV) || !loopback.has(origin.hostname))
+    (env.NODE_ENV === 'production' ||
+      !['local', 'isolated'].includes(env.FOODMAP_ENV) ||
+      !loopback.has(origin.hostname))
   )
     throw new Error('Mock login requires a local or isolated loopback origin');
   if (mode !== 'disabled' && (env.FOODMAP_SESSION_KEY?.length ?? 0) < 32)
@@ -51,15 +53,23 @@ export function authSettings(env) {
 }
 
 function safeReturn(value, cfg) {
-  if (!value?.startsWith('/') || value.startsWith('//') || /[\\\u0000-\u001f]/.test(value))
+  if (
+    !value?.startsWith('/') ||
+    value.length > 1000 ||
+    value.startsWith('//') ||
+    /[\\\u0000-\u001f]/.test(value)
+  )
     return cfg.sitePath;
   const url = new URL(value, cfg.origin);
   if (
     url.origin !== cfg.origin ||
+    url.pathname.startsWith('//') ||
     !url.pathname.startsWith(cfg.sitePath) ||
+    url.pathname === cfg.apiPath ||
     url.pathname.startsWith(`${cfg.apiPath}/`)
   )
     return cfg.sitePath;
+  if (url.searchParams.has('authError')) url.searchParams.delete('authError');
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
@@ -111,7 +121,7 @@ export function casSubject(xml) {
   return subject;
 }
 
-export function createAuth(pool, cfg, fetchCas = fetch) {
+export function createAuth(pool, cfg, fetchCas = fetch, logError = console.error) {
   const names = {
     session: cfg.secure ? '__Host-foodmap_session' : 'foodmap_session',
     flow: cfg.secure ? '__Host-foodmap_flow' : 'foodmap_flow',
@@ -119,7 +129,11 @@ export function createAuth(pool, cfg, fetchCas = fetch) {
   const mac = (scope, value) =>
     createHmac('sha256', cfg.secret).update(`${scope}:${value}`).digest('hex');
   const provider = cfg.mode === 'mock' ? 'isolated-mock' : 'nju-cas';
-  const active = cfg.mode !== 'disabled';
+  const modeForRequest = (req) => {
+    if (cfg.mode !== 'mock') return cfg.mode;
+    const host = req.headers.host?.toLowerCase().replace(/:\d+$/, '');
+    return loopback.has(host) ? 'mock' : 'disabled';
+  };
   const stateCookie = (state, ttl = flowLifetime) =>
     cookieValue(names.flow, state, ttl, cfg.secure);
   const sessionCookie = (value, ttl = sessionLifetime) =>
@@ -134,7 +148,9 @@ export function createAuth(pool, cfg, fetchCas = fetch) {
   };
   const fromToken = (req) => {
     const token = cookie(req, names.session);
-    return active && /^[\w-]{43}$/.test(token ?? '') ? mac('session', token) : null;
+    return modeForRequest(req) !== 'disabled' && /^[\w-]{43}$/.test(token ?? '')
+      ? mac('session', token)
+      : null;
   };
 
   async function actor(req) {
@@ -147,14 +163,26 @@ export function createAuth(pool, cfg, fetchCas = fetch) {
   }
 
   async function handle(req, res, url) {
+    const mode = modeForRequest(req);
     if (url.pathname === '/auth/session' && req.method === 'GET') {
       const user = await actor(req);
       return sendJson(res, 200, {
         user: user
-          ? { nickname: user.display_name, role: user.role, avatarId: user.avatar_id ?? null }
+          ? {
+              nickname: user.display_name,
+              role: user.role,
+              avatarId: user.avatar_id ?? null,
+              avatarColor: user.avatar_color,
+              draftScope: mac('draft', user.id),
+              ...(mode === 'cas' && user.campus_account
+                ? { campusAccount: user.campus_account }
+                : {}),
+            }
           : null,
-        loginAvailable: active,
-        writes: cfg.writes,
+        loginAvailable: mode !== 'disabled',
+        loginMode: mode === 'disabled' ? null : mode,
+        writes: mode !== 'disabled' && cfg.writes,
+        expiresAt: user?.expires_at ?? null,
       });
     }
     if (url.pathname === '/auth/logout' && req.method === 'POST') {
@@ -165,67 +193,90 @@ export function createAuth(pool, cfg, fetchCas = fetch) {
       res.setHeader('Set-Cookie', [sessionCookie('', 0), stateCookie('', 0)]);
       return sendJson(res, 200, { ok: true });
     }
-    if (!active) throw fail(503, 'LOGIN_UNAVAILABLE');
+    if (mode === 'disabled') throw fail(503, 'LOGIN_UNAVAILABLE');
     if (url.pathname === '/auth/login' && req.method === 'GET') {
       const state = randomToken();
       const back = safeReturn(url.searchParams.get('return'), cfg);
-      const who = cfg.mode === 'mock' ? url.searchParams.get('mock') || 'visitor' : null;
+      const who = mode === 'mock' ? url.searchParams.get('mock') || 'visitor' : null;
       if (who && !/^[\w-]{1,32}$/.test(who)) throw fail(400, 'INVALID_MOCK_USER');
       const payload = Buffer.from(
         JSON.stringify({ state, back, who, expires: Date.now() + flowLifetime * 1000 }),
       ).toString('base64url');
-      const destination = cfg.mode === 'mock' ? new URL(service(state)) : new URL(cfg.login);
-      if (cfg.mode === 'cas') destination.searchParams.set('service', service(state));
+      const destination = mode === 'mock' ? new URL(service(state)) : new URL(cfg.login);
+      if (mode === 'cas') destination.searchParams.set('service', service(state));
       return redirect(res, destination.href, [stateCookie(`${payload}.${mac('flow', payload)}`)]);
     }
     if (url.pathname !== '/auth/cas/callback' || req.method !== 'GET') throw fail(404, 'NOT_FOUND');
-    const [payload, signature] = (cookie(req, names.flow) ?? '').split('.');
-    if (
-      !payload ||
-      !/^[a-f0-9]{64}$/.test(signature ?? '') ||
-      !timingSafeEqual(Buffer.from(signature), Buffer.from(mac('flow', payload)))
-    )
-      throw fail(400, 'INVALID_LOGIN_STATE');
-    const flow = JSON.parse(Buffer.from(payload, 'base64url'));
-    if (flow.state !== url.searchParams.get('state') || flow.expires < Date.now())
-      throw fail(400, 'INVALID_LOGIN_STATE');
-    let subject = flow.who;
-    if (cfg.mode === 'cas') {
-      const ticket = url.searchParams.get('ticket');
-      if (!/^ST-[\w.-]{1,1020}$/.test(ticket ?? '')) throw fail(400, 'INVALID_TICKET');
-      const endpoint = new URL(cfg.validate);
-      endpoint.searchParams.set('service', service(flow.state));
-      endpoint.searchParams.set('ticket', ticket);
-      const response = await fetchCas(endpoint, {
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok) throw fail(502, 'CAS_UNAVAILABLE');
-      const reader = response.body.getReader();
-      const chunks = [];
-      let size = 0;
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        size += value.length;
-        if (size > 65536) {
-          await reader.cancel();
-          throw fail(502, 'INVALID_CAS_RESPONSE');
-        }
-        chunks.push(value);
-      }
-      subject = casSubject(Buffer.concat(chunks).toString('utf8'));
+    let back = cfg.sitePath;
+    let clearFlow = false;
+    try {
+      const [payload, signature] = (cookie(req, names.flow) ?? '').split('.');
+      if (
+        !payload ||
+        !/^[a-f0-9]{64}$/.test(signature ?? '') ||
+        !timingSafeEqual(Buffer.from(signature), Buffer.from(mac('flow', payload)))
+      )
+        throw fail(400, 'INVALID_LOGIN_STATE');
+      const flow = JSON.parse(Buffer.from(payload, 'base64url'));
+      if (flow.state !== url.searchParams.get('state')) throw fail(400, 'INVALID_LOGIN_STATE');
+      clearFlow = true;
+      back = safeReturn(flow.back, cfg);
+      if (flow.expires < Date.now()) throw fail(400, 'INVALID_LOGIN_STATE');
+      const subject = mode === 'cas' ? await validateTicket(url, flow.state) : flow.who;
+      const token = randomToken();
+      await asCommunity(pool, null, (db) =>
+        db.query('SELECT app.start_web_session($1,$2,$3,$4)', [
+          provider,
+          subject,
+          mac('session', token),
+          new Date(Date.now() + sessionLifetime * 1000),
+        ]),
+      );
+      return redirect(res, back, [stateCookie('', 0), sessionCookie(token)]);
+    } catch (error) {
+      const result = new URL(back, cfg.origin);
+      const status =
+        {
+          INVALID_LOGIN_STATE: 'expired',
+          INVALID_TICKET: 'failed',
+          CAS_TICKET_REJECTED: 'failed',
+        }[error.code] ?? 'unavailable';
+      if (status === 'unavailable') logError('Login callback failed:', error.code || error.name);
+      result.searchParams.set('authError', status);
+      return redirect(
+        res,
+        `${result.pathname}${result.search}${result.hash}`,
+        clearFlow ? [stateCookie('', 0)] : [],
+      );
     }
-    const token = randomToken();
-    await asCommunity(pool, null, (db) =>
-      db.query('SELECT app.start_web_session($1,$2,$3,$4)', [
-        provider,
-        subject,
-        mac('session', token),
-        new Date(Date.now() + sessionLifetime * 1000),
-      ]),
-    );
-    return redirect(res, safeReturn(flow.back, cfg), [stateCookie('', 0), sessionCookie(token)]);
   }
+
+  async function validateTicket(url, state) {
+    const ticket = url.searchParams.get('ticket');
+    if (!/^ST-[\w.-]{1,1020}$/.test(ticket ?? '')) throw fail(400, 'INVALID_TICKET');
+    const endpoint = new URL(cfg.validate);
+    endpoint.searchParams.set('service', service(state));
+    endpoint.searchParams.set('ticket', ticket);
+    const response = await fetchCas(endpoint, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok || !response.body) throw fail(502, 'CAS_UNAVAILABLE');
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 65536) {
+        await reader.cancel();
+        throw fail(502, 'INVALID_CAS_RESPONSE');
+      }
+      chunks.push(value);
+    }
+    return casSubject(Buffer.concat(chunks).toString('utf8'));
+  }
+
   return { actor, handle, checkOrigin, writes: cfg.writes };
 }

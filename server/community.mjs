@@ -15,6 +15,7 @@ const publicCommentFields = `c.id,c.body,c.created_at AS "createdAt", ${commentI
   c.parent_id AS "parentId", c.root_id AS "rootId",
   app.public_nickname(c.user_id) AS nickname,
   app.public_avatar(c.user_id) AS "avatarId",
+  app.public_avatar_color(c.user_id) AS "avatarColor",
   CASE WHEN c.reply_to_user_id IS NOT NULL THEN app.public_nickname(c.reply_to_user_id) ELSE NULL END AS "replyToNickname",
   app.comment_like_count(c.id) AS likes,
   EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$2 AND cl.comment_id=c.id) AS liked,
@@ -456,7 +457,8 @@ export function createCommunityHandler({
               `SELECT m.id,m.width,m.height,m.comment_id AS "commentId",
                 m.created_at AS "createdAt",m.created_at::text AS cursor,
                 app.public_nickname(c.user_id) AS nickname,
-                app.public_avatar(c.user_id) AS "avatarId"
+                app.public_avatar(c.user_id) AS "avatarId",
+                app.public_avatar_color(c.user_id) AS "avatarColor"
                FROM app.media m JOIN app.comments c ON c.id=m.comment_id
                WHERE c.stall_id=$1 AND c.status='approved' AND m.status='approved'
                AND ($2::timestamptz IS NULL OR (m.created_at,m.id)<($2::timestamptz,$3::uuid))
@@ -564,6 +566,26 @@ export function createCommunityHandler({
         return json({ ok: true });
       }
 
+      if (collection === 'mine' && key === 'replies' && !sub && method === 'GET') {
+        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
+        const [before, id, limit] = paging(url);
+        const { rows } = await run((db) =>
+          db.query(
+            `SELECT ${publicCommentFields}, c.stall_id AS "stallId", left(parent.body, 160) AS "parentExcerpt",
+               c.created_at::text AS cursor
+             FROM app.comments c JOIN app.comments parent ON parent.id=c.parent_id
+             JOIN app.stalls s ON s.id=c.stall_id JOIN app.floors f ON f.id=s.floor_id
+             JOIN app.venues v ON v.id=f.venue_id
+             WHERE parent.user_id=$2 AND c.user_id<>$2 AND parent.stall_id=c.stall_id
+               AND parent.status='approved' AND c.status='approved' AND s.active AND v.published
+               AND ($1::timestamptz IS NULL OR (c.created_at,c.id)<($1::timestamptz,$3::uuid))
+             ORDER BY c.created_at DESC,c.id DESC LIMIT $4`,
+            [before, actor.id, id, limit],
+          ),
+        );
+        return json(page(rows));
+      }
+
       if (
         collection === 'mine' &&
         ['comments', 'images'].includes(key) &&
@@ -582,6 +604,7 @@ export function createCommunityHandler({
                   EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$4 AND cl.comment_id=c.id) AS liked,
                   app.public_nickname(c.user_id) AS nickname,
                   app.public_avatar(c.user_id) AS "avatarId",
+                  app.public_avatar_color(c.user_id) AS "avatarColor",
                   c.created_at AS "createdAt",c.created_at::text AS cursor
                  FROM app.comments c WHERE c.user_id=$4
                  AND ($1::timestamptz IS NULL OR (c.created_at,c.id)<($1::timestamptz,$2::uuid))

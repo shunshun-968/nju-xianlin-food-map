@@ -76,13 +76,23 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
     pool: db,
     auth: createAuth(db, config),
     storage: createPhotoStorage(photos),
+    trustProxy: true,
   });
+  // Simulate the proxy's client addresses so the fixture's separate browser
+  // sessions don't compete for one IP bucket on the test server.
+  const addresses = new Map();
+  function testAddress(token) {
+    if (!token) return '192.0.2.1';
+    if (!addresses.has(token)) addresses.set(token, `192.0.2.${addresses.size + 2}`);
+    return addresses.get(token);
+  }
   const call = (path, token, { method = 'GET', json, body, headers = {} } = {}) =>
     fetch(origin + path, {
       method,
       body: json ? JSON.stringify(json) : body,
       redirect: 'manual',
       headers: {
+        'X-Real-IP': testAddress(token),
         ...(method === 'GET' ? {} : { Origin: origin }),
         ...(token ? { Cookie: token } : {}),
         ...(json ? { 'Content-Type': 'application/json' } : {}),

@@ -239,6 +239,10 @@ input:focus-visible {
   color: #d9c7e5;
   margin: 0;
 }
+.sidebar-top .yifu-location {
+  font-size: 2em;
+  line-height: 1.2;
+}
 .hero-art {
   position: absolute;
   width: 114px;

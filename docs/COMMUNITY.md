@@ -20,6 +20,8 @@
 
 ## 本地隔离运行
 
+随仓库分发的窗口实拍保存在 `public/media/windows/`，由 Node API 通过 `/backend/media/windows/…` 提供，照片随 API 镜像打包。拉取仓库后按本节启动本地 API，迁移服务器时重建或更新 API 镜像。静态演示从站点自身的 `media/windows/` 读取同一批实拍。南门餐车的资料按全站昼夜切换实拍分组。
+
 使用独立 PostgreSQL 16 以上的可丢弃数据库。先运行 `npm run db:migrate` 和 `npm run db:seed`。本地 Node API 使用专用数据库登录角色 `foodmap_api`，角色权限由 `database/access.sql` 授予。将本地 API 的 `HOST`、`PUBLIC_ORIGIN` 分别设为 `127.0.0.1`、`http://127.0.0.1:5173`。开发站点使用 `VITE_DATA_SOURCE=api`、`VITE_API_URL=/backend`、`VITE_BASE_PATH=/`。Vite 将 `/backend` 转发至本机 Node API，Compose 中则由 Nginx 转发。
 
 隔离环境可设置 `FOODMAP_AUTH_MODE=mock`、`FOODMAP_ENV=isolated`、`FOODMAP_ENABLE_WRITES=1`，并为 `FOODMAP_SESSION_KEY` 生成一处仅供当前测试使用的随机值。模拟账号需同时满足隔离环境和 loopback 公开入口条件，`/backend/auth/login?mock=测试标识` 的标识使用 ASCII 字母、数字、连字符或下划线。测试分配管理员时只更新 `provider='isolated-mock'` 下的测试用户。

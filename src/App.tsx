@@ -279,6 +279,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   );
   const venue = data?.venues.find((v) => view.level !== 'campus' && v.id === view.venueId);
   const floor = data?.floors.find((f) => view.level === 'floor' && f.id === view.floorId);
+  const floorStalls = data?.stalls.filter((s) => s.floorId === floor?.id);
   const stall = data?.stalls.find((s) => s.id === stallId);
   const indoorCanteen = getIndoorCanteen(floor?.id);
   const isModeledFloor = !!indoorCanteen;
@@ -501,14 +502,12 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                   venue?.name
                 )}
               </h1>
-              {view.level !== 'campus' && (
+              {view.level !== 'campus' && !isNinanHut && (
                 <p>
                   {isSouthCart
                     ? '开棚营业的小餐车，早餐与夜宵各有滋味。'
-                    : isNinanHut
-                      ? '树荫下的小屋，从一份早餐到一杯饮品。'
                     : isYifuKiosk
-                      ? '地点：逸B102'
+                      ? <span className="yifu-location">地点：逸B102</span>
                     : view.level === 'building'
                       ? '转一转这栋建筑，选一层开始探索。'
                       : '走近窗口，看看本大王想吃些什么(๑•̀ㅂ•́)و✧'}
@@ -681,9 +680,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                           ? '点击楼层进入'
                           : indoorCanteen?.style === 'ninth'
                             ? '11 家店铺'
-                            : indoorCanteen
-                              ? `${modelWindowCount} 个窗口`
-                              : `${floor?.name}`}
+                            : indoorCanteen?.style === 'tenth'
+                              ? `${floorStalls?.length ?? 0} 个可选窗口`
+                              : indoorCanteen
+                                ? `${modelWindowCount} 个窗口`
+                                : `${floor?.name}`}
                       </span>
                     </div>
                     <div className="venue-list" ref={activeListRef}>
@@ -708,9 +709,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                                 </button>
                               );
                             })
-                        : data?.stalls
-                            .filter((s) => s.floorId === floor?.id)
-                            .map((s, i) => (
+                        : floorStalls?.map((s, i) => (
                               <button
                                 key={s.id}
                                 data-list-item-id={s.id}
@@ -924,8 +923,15 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 }
               >
               <div id="window-profile-section">
-                <WindowProfile key={stall.id} stall={stall} />
-                {account.user?.role === 'admin' && (
+                <WindowProfile
+                  key={stall.id}
+                  stall={stall}
+                  theme={interfaceTheme}
+                  onThemeChange={setInterfaceTheme}
+                  ninanMeal={ninanMeal}
+                  onNinanMealChange={changeNinanMeal}
+                />
+                {account.user?.role === 'admin' && account.writes && (
                   <button type="button" className="xhs-window-edit-entry" aria-haspopup="dialog"
                     onClick={() => setAdminView({ stallId: stall.id })}>
                     <UiIcon name="image" size={16} /> 编辑窗口图文

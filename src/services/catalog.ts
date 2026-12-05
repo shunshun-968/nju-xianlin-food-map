@@ -1,4 +1,5 @@
 import { catalog } from '../data/catalog';
+import { isTenthDisplayOnlyStall } from '../data/tenth-canteen';
 import { validateCatalog, type Catalog } from '../domain';
 export interface CatalogRepository {
   load(signal?: AbortSignal): Promise<Catalog>;
@@ -13,7 +14,8 @@ export const catalogRepository: CatalogRepository = {
     if (!response.ok) throw new Error(`数据服务暂不可用 (${response.status})`);
     const etag = response.headers.get('ETag');
     if (etag && cached && cached.url === url && cached.etag === etag) return cached.data;
-    const data = (await response.json()) as Catalog;
+    const remote = (await response.json()) as Catalog;
+    const data = { ...remote, stalls: remote.stalls.filter((stall) => !isTenthDisplayOnlyStall(stall.id)) };
     const errors = validateCatalog(data);
     if (errors.length) throw new Error('数据校验失败：' + errors.join('；'));
     if (data.coordinateSystem !== catalog.coordinateSystem) {

@@ -1,4 +1,48 @@
 import photoKeys from './window-photo-keys.json';
+import type { InterfaceTheme } from '../lib/use-interface-theme';
+import { defaultNinanMealMode, ninanHutStall, type NinanMealMode } from './ninan-hut';
+import { southGateCartStall } from './south-gate-cart';
+
+const southGateCartPhotos: Record<InterfaceTheme, readonly string[]> = {
+  day: [
+    'windows/south-cart/day-01.webp',
+    'windows/south-cart/day-02.webp',
+    'windows/south-cart/day-03.webp',
+  ],
+  night: [
+    'windows/south-cart/night-01.webp',
+    'windows/south-cart/night-02.webp',
+    'windows/south-cart/night-03.webp',
+    'windows/south-cart/night-04.webp',
+    'windows/south-cart/night-05.webp',
+    'windows/south-cart/night-06.webp',
+    'windows/south-cart/night-07.webp',
+    'windows/south-cart/night-08.webp',
+  ],
+};
+
+const ninanHutDayPhotos = [
+  'windows/hut/hut-01.webp',
+  'windows/hut/hut-02.webp',
+  'windows/hut/hut-03.webp',
+  'windows/hut/hut-04.webp',
+];
+
+const ninanHutPhotos: Record<NinanMealMode, readonly string[]> = {
+  breakfast: [
+    'windows/hut/hut-breakfast-prices.webp',
+    'windows/hut/hut-breakfast-menu.webp',
+    ...ninanHutDayPhotos,
+    'windows/hut/hut-05.webp',
+  ],
+  lunch: ['windows/hut/hut-05.webp', ...ninanHutDayPhotos],
+  dinner: [
+    'windows/hut/hut-dinner-10.webp',
+    'windows/hut/hut-dinner-11.webp',
+    'windows/hut/hut-dinner-12.webp',
+    'windows/hut/hut-dinner-13.webp',
+  ],
+};
 
 /**
  * Static mapping from stall ID to official/field-captured window photo keys
@@ -14,7 +58,12 @@ export function getStallPhotoKeys(
   stallId: string,
   photoKey: string | null,
   photoKeys?: readonly string[],
+  {
+    theme = 'day',
+    meal = defaultNinanMealMode(theme === 'night'),
+  }: { theme?: InterfaceTheme; meal?: NinanMealMode } = {},
 ): string[] {
+  const isNinanHut = stallId === ninanHutStall.id;
   const seen = new Set<string>();
   const result: string[] = [];
   const add = (key: string | null | undefined) => {
@@ -22,10 +71,13 @@ export function getStallPhotoKeys(
     seen.add(key);
     result.push(key);
   };
+  if (isNinanHut) {
+    for (const key of ninanHutPhotos[meal]) add(key);
+  }
   if (photoKeys) {
     for (const key of photoKeys) add(key);
   }
-  const mapped = STALL_WINDOW_PHOTOS[stallId];
+  const mapped = stallId === southGateCartStall.id ? southGateCartPhotos[theme] : isNinanHut ? undefined : STALL_WINDOW_PHOTOS[stallId];
   if (mapped) {
     for (const key of mapped) add(key);
   }

@@ -67,7 +67,7 @@ export const tenthDumplingKiosk: Stall = {
   dishes: [],
 };
 // Derive picking and lighting footprints from the same coordinates as the model.
-export const tenthCanteenStalls: Stall[] = [
+const tenthWindowFootprints: Stall[] = [
   ...windows
     .filter((w) => ![2, 3, 4, 17].includes(w.number))
     .map((w) => ({
@@ -86,3 +86,11 @@ export const tenthCanteenStalls: Stall[] = [
       dishes: [],
     })),
 ];
+
+const displayOnlyStallIds = new Set([tenthStallId(1), tenthStallId(5)]);
+export function isTenthDisplayOnlyStall(id: string): boolean {
+  return displayOnlyStallIds.has(id);
+}
+
+export const tenthCanteenStalls = tenthWindowFootprints.filter((stall) => !isTenthDisplayOnlyStall(stall.id));
+export const tenthDisplayOnlyStalls = tenthWindowFootprints.filter((stall) => isTenthDisplayOnlyStall(stall.id));

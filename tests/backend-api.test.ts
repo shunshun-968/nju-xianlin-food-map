@@ -164,6 +164,29 @@ test('catalog batches its read-only database transaction and preserves values, o
   assert.deepEqual(f.counts(), { connects: 1, releases: 1 });
 });
 
+test('versioned window photos are served separately from the database', async () => {
+  const f = fixture();
+  await serve(f, async (get) => {
+    const day = '/media/windows/south-cart/day-01.webp';
+    const night = '/media/windows/south-cart/night-01.webp';
+    const dayPhoto = await get(day);
+    const nightPhoto = await get(night);
+    for (const photo of [dayPhoto, nightPhoto, await get('/media/windows/hut/hut-01.webp')]) {
+      assert.equal(photo.status, 200);
+      assert.equal(photo.headers['content-type'], 'image/webp');
+      assert.equal(photo.body.toString('ascii', 8, 12), 'WEBP');
+    }
+    assert.notDeepEqual(dayPhoto.body, nightPhoto.body);
+    const head = await get(day, {}, 'HEAD');
+    assert.equal(head.headers['content-length'], dayPhoto.body.length);
+    assert.equal(head.body.length, 0);
+    assert.equal((await get('/media/windows/south-cart/missing.webp')).status, 404);
+    assert.equal((await get('/media/windows/%2e%2e/private/image.webp')).status, 404);
+    assert.equal((await get(day, {}, 'POST')).status, 405);
+    assert.equal(f.counts().connects, 0);
+  });
+});
+
 test('cold catalog responses negotiate gzip/Brotli without changing any response bytes', async () => {
   const f = fixture();
   await serve(f, async (get) => {

@@ -1220,10 +1220,19 @@
   align-items: center;
   gap: 8px;
 }
-.xhs-name-form input {
+.foodmap-dialog .xhs-name-form input {
+  flex: 1 1 220px;
   max-width: 220px;
   border-radius: 999px !important;
   padding: 5px 12px !important;
+}
+.foodmap-dialog .xhs-name-form button {
+  flex: none;
+  white-space: nowrap;
+}
+.foodmap-dialog .xhs-name-form .xhs-send-pill {
+  padding-inline: 12px;
+  font-size: 12px;
 }
 .xhs-profile-sub {
   margin: 6px 0 12px;
@@ -1965,19 +1974,25 @@
 }
 
 /* Shared Pill & Text Buttons */
+.app[data-interface-theme='night'] {
+  --community-action-background: var(--purple);
+  --community-action-hover-background: color-mix(in srgb, var(--purple) 86%, white);
+  --community-action-ink: #32213e;
+}
 :is(.stall-community, .foodmap-dialog) .xhs-send-pill {
   min-height: 30px;
   padding: 4px 16px;
   border: 0;
   border-radius: 999px;
-  background: #ff2442;
-  color: #fff;
+  background: var(--community-action-background, #ff2442);
+  color: var(--community-action-ink, #fff);
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
 }
 :is(.stall-community, .foodmap-dialog) .xhs-send-pill:hover:not(:disabled) {
-  background: #e61e3a;
+  background: var(--community-action-hover-background, #e61e3a);
 }
 :is(.stall-community, .foodmap-dialog) .xhs-text-btn {
   min-height: 28px;
@@ -2286,8 +2301,8 @@
   height: 14px;
   padding: 0 3px;
   border-radius: 999px;
-  background: #ff2442;
-  color: #fff;
+  background: var(--community-action-background, #ff2442);
+  color: var(--community-action-ink, #fff);
   font-size: 9px;
   font-weight: 700;
   line-height: 14px;
@@ -2692,6 +2707,40 @@
    ========================================================= */
 .window-profile {
   padding: 2px 0 6px;
+}
+.window-profile-photo-only > .ninan-meal-switch {
+  margin: 0 4px 8px;
+}
+.is-docked .window-profile-photo-only > .ninan-meal-switch {
+  margin-inline: 16px;
+}
+.window-photo-mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 0 4px 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.window-photo-mode button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--purple-dark);
+  font: inherit;
+}
+.window-photo-mode button:hover {
+  text-decoration: underline;
+}
+.is-docked .window-photo-mode {
+  padding-inline: 16px;
 }
 .window-carousel {
   position: relative;

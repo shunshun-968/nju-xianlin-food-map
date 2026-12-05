@@ -1,4 +1,6 @@
 {
+  "v-yifu-f1-kiosk": ["windows/yifu/b102-01.webp", "windows/yifu/b102-02.webp"],
+  "v-south-f1-cart": ["windows/south-cart/day-01.webp", "windows/south-cart/day-02.webp", "windows/south-cart/day-03.webp"],
   "v-hut-f1-service": [
     "windows/hut/hut-01.webp",
     "windows/hut/hut-02.webp",

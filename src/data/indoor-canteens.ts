@@ -234,7 +234,7 @@ export const tenthCanteenSpec: IndoorCanteenSpec = {
   cornerTitle: '',
   cornerSubtitle: '',
   description:
-    'L 形柜台，左侧为北。保留 1—17 号实际窗口；1—4 号合为一个售餐区，16、17 号属于同一家店，分别点餐和取餐；水饺超市仅作三维物件展示。尺寸按照片比例示意。',
+    'L 形柜台，左侧为北。模型保留 1—17 号窗口，其中 1—5 号仅作展示。16、17 号属于同一家店，分别点餐和取餐；水饺超市仅作三维物件展示。尺寸按照片比例示意。',
   stage: { width: 50, depth: 29.4, x: -1.5, z: -2.4 },
   frame: {
     x: -2,

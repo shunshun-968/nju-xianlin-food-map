@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ninanHutStall, type NinanMealMode } from '../../data/ninan-hut';
+import { southGateCartStall } from '../../data/south-gate-cart';
 import { getStallPhotoKeys } from '../../data/window-photos';
 import type { Stall } from '../../domain';
+import type { InterfaceTheme } from '../../lib/use-interface-theme';
+import { NinanMealTabs } from '../NinanHutDetails';
+import { UiIcon } from '../UiIcon';
 import { windowPhotoUrl } from './window-photo-url';
 
 import { openImageLightbox } from './ImageLightbox';
@@ -11,13 +16,34 @@ type DisplayProfile = Pick<
   dishes: Pick<Stall['dishes'][number], 'name' | 'price' | 'description'>[];
 };
 
-export function WindowProfile({ stall }: { stall: DisplayProfile }) {
+export function WindowProfile({
+  stall,
+  theme = 'day',
+  onThemeChange,
+  ninanMeal,
+  onNinanMealChange,
+}: {
+  stall: DisplayProfile;
+  theme?: InterfaceTheme;
+  onThemeChange?: (theme: InterfaceTheme) => void;
+  ninanMeal?: NinanMealMode;
+  onNinanMealChange?: (meal: NinanMealMode) => void;
+}) {
+  const isSouthCart = stall.id === southGateCartStall.id;
+  const photoTheme = isSouthCart ? theme : 'day';
+  const photoMeal = stall.id === ninanHutStall.id ? ninanMeal : undefined;
+  const photoMode = photoMeal ?? photoTheme;
+  const night = photoTheme === 'night';
+  const photoLabel = isSouthCart ? (night ? '夜市实拍' : '白天实拍') : '窗口实拍图';
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
 
   const photos = useMemo(() => {
-    const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys);
+    const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys, {
+      theme: photoTheme,
+      meal: photoMeal,
+    });
     const urls: string[] = [];
     for (const key of keys) {
       try {
@@ -28,7 +54,7 @@ export function WindowProfile({ stall }: { stall: DisplayProfile }) {
       }
     }
     return urls;
-  }, [stall.id, stall.photoKey, stall.photoKeys, unavailable]);
+  }, [stall.id, stall.photoKey, stall.photoKeys, photoTheme, photoMeal, unavailable]);
 
   const total = photos.length;
   const cover = photos[0];
@@ -37,7 +63,7 @@ export function WindowProfile({ stall }: { stall: DisplayProfile }) {
   useEffect(() => {
     setActiveIndex(0);
     if (trackRef.current) trackRef.current.scrollLeft = 0;
-  }, [stall.id, cover]);
+  }, [stall.id, photoMode, cover]);
 
   function goTo(index: number) {
     if (!total) return;
@@ -68,14 +94,21 @@ export function WindowProfile({ stall }: { stall: DisplayProfile }) {
   );
 
   return (
-    <section className="window-profile" aria-label="窗口资料">
+    <section className="window-profile window-profile-photo-only" aria-label="窗口资料">
+      {photoMeal && onNinanMealChange && (
+        <NinanMealTabs meal={photoMeal} onMealChange={onNinanMealChange} showLabel={false} />
+      )}
+      {isSouthCart && onThemeChange && (
+        <div className="window-photo-mode">
+          <span>{photoLabel}</span>
+          <button type="button" onClick={() => onThemeChange(night ? 'day' : 'night')}>
+            <UiIcon name={night ? 'sun' : 'moon'} size={17} />
+            {night ? '切换至白天' : '切换至夜市'}
+          </button>
+        </div>
+      )}
       {total > 0 && (
-        <div
-          className="window-carousel"
-          role="region"
-          aria-roledescription="carousel"
-          aria-label={`${stall.name}窗口实拍图`}
-        >
+        <div key={photoMode} className="window-carousel" role="region" aria-roledescription="carousel" aria-label={`${stall.name}${photoLabel}`}>
           <div
             ref={trackRef}
             className="window-carousel-track"

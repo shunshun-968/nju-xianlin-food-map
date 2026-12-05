@@ -112,11 +112,11 @@
     },
     {
       "id": "v-yifu",
-      "name": "逸夫楼快餐售卖点",
+      "name": "逸夫楼休闲食坊",
       "area": "邵逸夫楼北侧 · 蓝色 × 标注处",
       "kind": "cart",
       "floors": 1,
-      "shortName": "逸夫楼快餐售卖点",
+      "shortName": "逸夫楼休闲食坊",
       "campusPosition": [
         780,
         1506
@@ -1781,36 +1781,6 @@
           "rotationY": 3.141592653589793
         }
       ],
-      "photoKey": null,
-      "dishes": []
-    },
-    {
-      "id": "v-10-f1-photo-1-w1",
-      "floorId": "v-10-f1",
-      "name": "1—4号 · 售餐窗口",
-      "category": "待补充",
-      "position": {
-        "x": -16.150000000000002,
-        "z": -9,
-        "width": 10.4,
-        "depth": 4.3,
-        "rotationY": -1.5707963267948966
-      },
-      "photoKey": null,
-      "dishes": []
-    },
-    {
-      "id": "v-10-f1-photo-1-w5",
-      "floorId": "v-10-f1",
-      "name": "5号 · 售餐窗口",
-      "category": "待补充",
-      "position": {
-        "x": -16.150000000000002,
-        "z": -1.7250000000000003,
-        "width": 2.75,
-        "depth": 4.3,
-        "rotationY": -1.5707963267948966
-      },
       "photoKey": null,
       "dishes": []
     },

@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { tenthDumplingKiosk } from '../data/tenth-canteen';
+import { tenthDisplayOnlyStalls, tenthDumplingKiosk } from '../data/tenth-canteen';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -846,13 +846,14 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
         }
         if (spec) {
           const stalls = data.stalls.filter((s) => s.floorId === spec.id);
+          const displayOnly = spec.style === 'tenth' ? tenthDisplayOnlyStalls : [];
           const heights = {
-            ...Object.fromEntries(stalls.map((s) => [s.id, spec.facadeHeight ?? 3.75])),
+            ...Object.fromEntries([...stalls, ...displayOnly].map((s) => [s.id, spec.facadeHeight ?? 3.75])),
             [eighthDumplingKiosk.id]: 1.3,
             [eleventhDumplingKiosk.id]: 1.3,
             [tenthDumplingKiosk.id]: 1.1,
           };
-          e.stallTargets = createStallPickTargets(stalls, heights);
+          e.stallTargets = createStallPickTargets(stalls, heights, displayOnly);
           e.stallSelection = createStallSelection(stalls, heights, {
             model: model.group, scene, fillLights: [e.ambientLight, e.keyLight],
           });

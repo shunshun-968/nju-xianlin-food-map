@@ -96,3 +96,13 @@ docker compose -f compose.yml -f deploy/compose.offline.yml up -d --no-build --p
 - 初始库未导入目录种子。API 返回空场所、楼层和窗口，SQL 核对四张目录表都为 0 条。这次结果验证了空库迁移与读取，正式候选还需完成带数据的界面和目录对照。
 - 演练网络 `Internal=true`，宿主机的 `127.0.0.1:18080` 未形成监听。HTTP 用服务器进入 Nginx 容器网络命名空间访问，健康和目录请求经过 Nginx 代理。正式候选须另外验收宿主机监听及学校网络入口。
 - 演练项目完成验收后已删除容器、数据库卷、内部网络、演练镜像标签、上传包和临时目录。Windows 原始演练包留作可复查的构建产物。
+
+## 2026-12-05 校内首发 · 855b070
+
+- 本次生产镜像由 GitHub Actions 从 `855b07016ab2f30e8d2b1afe4711f72878ffd879` 构建。通过学校堡垒机上传发布包后，校验外层 SHA-256、配置文件和镜像配置摘要，离线加载到虚拟机。外层 SHA-256 为 `8fc413a2c0baa33663efeb0a607f1d04cf543daaec9377586a723a5d570d5d36`。[构建记录](https://github.com/shunshun-968/nju-xianlin-food-map/actions/runs/47509568997)
+- 生产项目名为 `nju-foodmap`。配置根目录为 `/opt/nju-foodmap`，版本文件位于其 `releases/<完整提交号>` 下。Compose 依次使用 `compose.yml`、`deploy/compose.offline.yml` 和该版本的 `compose.campus.yml`。通过 `--env-file /opt/nju-foodmap/.env` 读取服务器本地配置，文件权限为 0600。Nginx 宿主监听为 `10.28.130.175:80`，由学校 BigIP 终止 TLS。API 和 PostgreSQL 端口只在容器网络内开放。Docker 已设为开机启动，Web、API、数据库的重启策略为 `unless-stopped`。
+- 生产数据库从空库开始，应用 10 条迁移，再用本版本的仓库目录初始化 7 个场所、13 个楼层、156 个窗口。既有 Pages 入口保持运行。窗口实拍从 Web 镜像的静态文件提供，其他公开文件使用 `/opt/nju-foodmap/storage/public`，用户上传使用独立的 Docker 卷 `nju-foodmap_uploads`。
+- 先在 `127.0.0.1:18080` 验收，再切换 BigIP 后端。校内客户端通过正式 HTTPS 域名验证首页、JS/CSS、窗口照片、健康和目录接口、ETag、公开评论、游客权限、CAS 跳转及学校登录页。容器内也已访问 CAS 验票端点。用户已用真实校园账号验证登录并返回地图，服务器确认建立了有效 `nju-cas` 会话。验收后将互动写入开关设为 `1`，再次验证游客写入返回 401。精确 CAS 回调路径为 `https://xlfm.nju.edu.cn/backend/auth/cas/callback`，实际发送的 `service` 附带每次登录生成的 `state`。应用退出结束本站会话。
+- 初始数据库备份为 `/opt/nju-foodmap/backups/bootstrap-855b070.dump`。用镜像内的 PostgreSQL 16.16 工具创建并恢复到临时库，复核场所、楼层、窗口、迁移数量。临时库已删除。GitHub CI 的独立恢复步骤仍需采用与目标同主版本的备份客户端，当前失败信息涉及 PostgreSQL 16 不支持的 `transaction_timeout`。站点首发验收后已删除服务器上的 265 MiB 上传包，并停止两项 HTTP 探测服务。[CI 记录](https://github.com/shunshun-968/nju-xianlin-food-map/actions/runs/47496911335)
+
+本次首次切换的回退入口为服务器上的 `/var/lib/nju-foodmap-ops/deploy-855b070.sh rollback`，由持有授权的堡垒机会话运行。它将应用 Web 重新绑定到本机 18080，若 80 空闲则恢复临时探测页。后续版本升级前应另行备份业务数据库和图片卷，并保留上一个发布镜像及版本目录。

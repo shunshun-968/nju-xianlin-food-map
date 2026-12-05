@@ -21,6 +21,7 @@ COPY server ./server
 COPY src/data/window-photo-keys.json ./src/data/window-photo-keys.json
 COPY scripts ./scripts
 COPY database ./database
+COPY public/media/windows ./public/media/windows
 RUN mkdir -p /var/lib/foodmap/uploads && chown node:node /var/lib/foodmap/uploads
 USER node
 EXPOSE 8787

@@ -1,11 +1,14 @@
+import { officialImagesSql } from './window-profiles.mjs';
+
 // 固定只读语句一次发送；保留 pg 原有列类型解析、排序和 foodmap_reader 权限。
 export const catalogSql = `
-BEGIN READ ONLY;
+BEGIN READ ONLY, ISOLATION LEVEL REPEATABLE READ;
 SET LOCAL ROLE foodmap_reader;
 SELECT read_only FROM app.settings WHERE id=true;
 SELECT * FROM app.venues ORDER BY id;
 SELECT * FROM app.floors ORDER BY venue_id,level;
-SELECT s.*, p.name AS profile_name, p.window_number, p.offering, p.official_image, p.source
+SELECT s.*, p.name AS profile_name, p.window_number, p.offering, p.source, p.tags,
+  ${officialImagesSql('p')} AS official_images
 FROM app.stalls s LEFT JOIN app.stall_profiles p ON p.stall_id=s.id ORDER BY s.id;
 SELECT * FROM app.dishes ORDER BY name;
 COMMIT;`;
@@ -87,7 +90,10 @@ export async function readCatalog(pool) {
       name: s.source ? s.profile_name ?? '待补充' : s.name,
       category: s.source ? s.offering ?? '待补充' : s.category,
       position: { x: s.x, z: s.z, rotationY: s.rotation_y, width: s.width, depth: s.depth },
-      photoKey: s.official_image ?? null,
+      photoKey: s.official_images[0] ?? null,
+      photoKeys: s.official_images,
+      offering: s.offering,
+      tags: s.tags ?? [],
       ...(s.breakfast == null ? {} : { breakfast: s.breakfast }),
       ...(s.service_areas == null ? {} : { serviceAreas: s.service_areas }),
       ...(s.source ? { profile: { number: s.window_number, source: s.source } } : {}),

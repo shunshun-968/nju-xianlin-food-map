@@ -16,10 +16,28 @@ export type AccountStats = {
   comments: number;
   favorites: number;
   receivedLikes: number;
+  unreadMessages?: number;
 };
-export type Page<T> = { items: T[]; next: string | null; totalCount?: number };
+export type Page<T> = { items: T[]; next: string | null; totalCount?: number; unreadCount?: number };
 export type ContentKind = 'comments' | 'images';
 export type CommentImage = { id: string; width: number; height: number };
+export type MessageItem = {
+  id: string;
+  body?: string | null;
+  targetExcerpt?: string | null;
+  targetImageId?: string | null;
+  images?: CommentImage[];
+  nickname?: string | null;
+  avatarId?: string | null;
+  avatarColor?: number | null;
+  likes?: number | null;
+  liked?: boolean;
+  unread?: boolean;
+  createdAt?: string;
+} & (
+  | { kind: 'reply' | 'like'; stallId: string; commentId: string; targetCommentId: string }
+  | { kind: 'moderation'; stallId: string | null; commentId: null; targetCommentId: null }
+);
 export type Content = {
   id: string;
   nickname?: string | null;
@@ -74,7 +92,11 @@ const labels: Record<string, string> = {
   INVALID_TEXT: '请检查文字内容和长度。',
   INVALID_PARENT: '回复的目标评论无效。',
   INVALID_PRICE: '请填写有效的菜品价格。',
-  INVALID_OFFICIAL_IMAGE: '请填写已发布的官方图片资源路径。',
+  INVALID_OFFICIAL_IMAGE: '请检查窗口图片和排列顺序。',
+  INVALID_TAGS: '请从常用话题中选择窗口标签。',
+  TOO_MANY_OFFICIAL_IMAGES: '每个窗口最多发布 12 张官方图片。',
+  PROFILE_CHANGED: '窗口资料已有更新。请重置为最新版本后重试。',
+  PHOTO_ALREADY_PUBLISHED: '照片已发布，请从编辑器移除后发布更新。',
   DUPLICATE_DISH: '同一窗口的菜品名称不能重复。',
   MAINTENANCE: '站点维护中，稍后可再次提交。',
 };
@@ -119,6 +141,15 @@ export function readLoginError(): string {
 
 export function imageUrl(id: string) {
   return `${apiBase()}/api/community/images/${encodeURIComponent(id)}/file`;
+}
+
+export function officialImageUrl(id: string) {
+  const base = apiBase();
+  return base && `${base}/api/community/official-images/${encodeURIComponent(id)}/file`;
+}
+
+export function adminCommentImageUrl(id: string) {
+  return `${apiBase()}/api/community/admin/comment-images/${encodeURIComponent(id)}/file`;
 }
 
 export function avatarUrl(id: string) {

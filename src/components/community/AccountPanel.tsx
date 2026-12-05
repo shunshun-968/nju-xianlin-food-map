@@ -10,10 +10,10 @@ import {
   type Favorite,
 } from '../../services/community';
 import { ContentList } from './ContentList';
+import { MessageList } from './MessageList';
 import { ContentActions } from './StallCommunity';
 import { readTextDraft, saveTextDraft } from './text-draft';
 import { UserAvatar } from './UserAvatar';
-import { WindowEditor } from './WindowProfile';
 import { UiIcon } from '../UiIcon';
 
 const api = '/api/community';
@@ -196,61 +196,6 @@ function FavoriteList({
   );
 }
 
-function AdminWindows({ onPublished, draftScope }: { onPublished: () => void; draftScope: string }) {
-  const [rows, setRows] = useState<{ id: string; name: string; active: boolean }[] | null>(null);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
-  const [id, setId] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    request<{ items: NonNullable<typeof rows> }>(`${api}/admin/stalls`, {
-      signal: controller.signal,
-    })
-      .then(({ items }) => setRows(items))
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(cause.message);
-      });
-    return () => controller.abort();
-  }, [retry]);
-  return (
-    <section className="window-editor">
-      {error && (
-        <p role="alert">
-          {error} <button onClick={() => setRetry((n) => n + 1)}>重试</button>
-        </p>
-      )}
-      {rows ? (
-        <label>
-          窗口{' '}
-          <select value={id} onChange={(e) => setId(e.target.value)}>
-            <option value="">选择窗口</option>
-            {rows.map((row) => (
-              <option key={row.id} value={row.id}>
-                {row.name} · {row.id}
-                {row.active ? '' : '（已下线）'}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        !error && <p role="status">加载窗口中…</p>
-      )}
-      {id && (
-        <WindowEditor
-          key={id}
-          id={id}
-          draftScope={draftScope}
-          onPublished={() => {
-            onPublished();
-            setRetry((n) => n + 1);
-          }}
-        />
-      )}
-    </section>
-  );
-}
-
 export function AccountPanel({
   account,
   view,
@@ -267,7 +212,7 @@ export function AccountPanel({
   reloadFavorites,
   openFavorite,
   openComment,
-  onPublished,
+  onOpenAdmin,
   onContentChange,
   stallName,
 }: {
@@ -286,21 +231,23 @@ export function AccountPanel({
   reloadFavorites: () => void;
   openFavorite: (favorite: Favorite) => void;
   openComment: (stallId: string, commentId: string, single?: boolean) => void;
-  onPublished: () => void;
+  onOpenAdmin: () => void;
   onContentChange: () => void;
   stallName: (id: string) => string | undefined;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const avatarInput = useRef<HTMLInputElement>(null);
-  const [tab, setTab] = useState<'mine' | 'replies' | 'favorites' | 'windows'>('mine');
+  const [tab, setTab] = useState<'mine' | 'messages' | 'favorites'>('mine');
   const [version, setVersion] = useState(0);
   const [stats, setStats] = useState<AccountStats | null>(null);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   const [editingName, setEditingName] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
   const [nickname, setNickname] = useState('');
   const [busy, setBusy] = useState(false);
   const mockLogin = account.loginMode === 'mock';
   const nicknameDraftKey = account.user ? `foodmap:nickname:${account.user.draftScope}` : null;
+  const userDraftScope = account.user?.draftScope ?? null;
 
   const refresh = () => {
     setVersion((n) => n + 1);
@@ -331,15 +278,65 @@ export function AccountPanel({
   }, [notice]);
 
   useEffect(() => {
+    if (!userDraftScope || !communityAvailable()) {
+      setUnreadMessages(0);
+      return;
+    }
+    let active = true;
+    let currentController: AbortController | null = null;
+    const fetchUnread = () => {
+      currentController?.abort();
+      const controller = new AbortController();
+      currentController = controller;
+      request<{ unread: number }>(`${api}/mine/messages/unread`, { signal: controller.signal })
+        .then((data) => {
+          if (active && !controller.signal.aborted) {
+            setUnreadMessages(data.unread ?? 0);
+          }
+        })
+        .catch(() => {});
+    };
+    fetchUnread();
+    const onFocus = () => fetchUnread();
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') fetchUnread();
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = window.setInterval(fetchUnread, 30_000);
+    return () => {
+      active = false;
+      currentController?.abort();
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(interval);
+    };
+  }, [userDraftScope, version]);
+
+  useEffect(() => {
     if (!view || !account.user) return;
     const controller = new AbortController();
     request<AccountStats>(`${api}/account/stats`, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setStats(data);
+        if (!controller.signal.aborted) {
+          setStats(data);
+          if (typeof data.unreadMessages === 'number') setUnreadMessages(data.unreadMessages);
+        }
       })
       .catch(() => {});
     return () => controller.abort();
   }, [view, account.user, version, favoriteEpoch]);
+
+  const handleMessagesLoaded = useCallback(
+    (loadedUnread: number) => {
+      if (!account.user || !account.writes) return;
+      if (loadedUnread <= 0 && unreadMessages <= 0) return;
+      void change<{ ok: boolean; unread: number }>(`${api}/mine/messages/read`, 'POST')
+        .then((res) => setUnreadMessages(res.unread ?? 0))
+        .catch(() => {});
+    },
+    [account.user, account.writes, unreadMessages],
+  );
 
   async function perform(action: () => Promise<void>) {
     setBusy(true);
@@ -397,7 +394,16 @@ export function AccountPanel({
 
   return (
     <div className="header-account">
-      <button className="account-entry" aria-haspopup="dialog" onClick={onOpen}>
+      <button
+        className="account-entry"
+        aria-haspopup="dialog"
+        aria-label={
+          account.user && unreadMessages > 0
+            ? `${account.user.nickname}，有 ${unreadMessages} 条未读消息`
+            : undefined
+        }
+        onClick={onOpen}
+      >
         {account.user ? (
           <UserAvatar
             avatarColor={account.user.avatarColor}
@@ -408,6 +414,9 @@ export function AccountPanel({
           <UiIcon name="user" size={16} />
         )}
         <span>{account.user?.nickname || '登录'}</span>
+        {account.user && unreadMessages > 0 && (
+          <span className="account-unread-dot" aria-hidden="true" />
+        )}
       </button>
       <dialog
         ref={dialog}
@@ -514,6 +523,12 @@ export function AccountPanel({
                           编辑昵称
                         </button>
                       )}
+                      {account.user.role === 'admin' && (
+                        <button className="xhs-edit-chip" type="button" aria-haspopup="dialog"
+                          onClick={() => { dialog.current?.close(); onClose(); onOpenAdmin(); }}>
+                          管理后台
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="xhs-logout-btn"
@@ -557,11 +572,20 @@ export function AccountPanel({
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={tab === 'replies'}
-                  aria-pressed={tab === 'replies'}
-                  onClick={() => setTab('replies')}
+                  className="xhs-tab-with-badge"
+                  aria-selected={tab === 'messages'}
+                  aria-pressed={tab === 'messages'}
+                  onClick={() => setTab('messages')}
                 >
-                  回复
+                  <span>消息</span>
+                  {unreadMessages > 0 && (
+                    <span
+                      className="xhs-tab-unread-badge"
+                      aria-label={`${unreadMessages} 条未读消息`}
+                    >
+                      {unreadMessages > 99 ? '99+' : unreadMessages}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -572,17 +596,6 @@ export function AccountPanel({
                 >
                   收藏
                 </button>
-                {account.user.role === 'admin' && account.writes && (
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'windows'}
-                    aria-pressed={tab === 'windows'}
-                    onClick={() => setTab('windows')}
-                  >
-                    窗口维护
-                  </button>
-                )}
               </div>
 
               <div className="xhs-profile-content">
@@ -598,22 +611,16 @@ export function AccountPanel({
                       openFavorite(row);
                     }}
                   />
-                ) : tab === 'windows' ? (
-                  <AdminWindows onPublished={onPublished} draftScope={account.user.draftScope} />
-                ) : tab === 'replies' ? (
-                  <ContentList
-                    key={`replies:${account.user.draftScope}`}
-                    path={`${api}/mine/replies`}
-                    kind="comments"
-                    layout="inbox"
-                    label="收到的回复"
-                    empty="暂时还没有收到回复。"
+                ) : tab === 'messages' ? (
+                  <MessageList
+                    key={`messages:${account.user.draftScope}:${version}`}
                     account={account}
                     stallName={stallName}
-                    onSelectCard={(item) => {
-                      if (!item.stallId) return;
+                    onLoaded={handleMessagesLoaded}
+                    onSelect={(item) => {
+                      if (item.kind === 'moderation') return;
                       onClose();
-                      openComment(item.stallId, item.id, true);
+                      openComment(item.stallId, item.commentId, true);
                     }}
                   />
                 ) : (

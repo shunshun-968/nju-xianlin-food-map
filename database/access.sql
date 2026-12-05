@@ -21,6 +21,9 @@ DO $$ BEGIN
     IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='users' AND column_name='avatar_id') THEN
       GRANT SELECT(avatar_id,avatar_key),UPDATE(avatar_id,avatar_key) ON app.users TO foodmap_interaction;
     END IF;
+    IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='users' AND column_name='messages_read_at') THEN
+      GRANT SELECT(messages_read_at),UPDATE(messages_read_at) ON app.users TO foodmap_interaction;
+    END IF;
     GRANT SELECT,INSERT,UPDATE,DELETE ON app.comments,app.stall_likes,app.stall_favorites,app.upload_usage TO foodmap_interaction;
     IF to_regclass('app.comment_likes') IS NOT NULL THEN
       GRANT SELECT,INSERT,DELETE ON app.comment_likes TO foodmap_interaction;
@@ -44,6 +47,26 @@ DO $$ BEGIN
     END IF;
     IF to_regprocedure('app.public_avatar_color(uuid)') IS NOT NULL THEN
       GRANT EXECUTE ON FUNCTION app.public_avatar_color(uuid) TO foodmap_interaction;
+    END IF;
+    IF to_regprocedure('app.unread_message_count()') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION app.unread_message_count(),app.user_messages(timestamptz,text,integer) TO foodmap_interaction;
+    END IF;
+    IF to_regclass('app.stall_official_uploads') IS NOT NULL THEN
+      GRANT SELECT,INSERT,DELETE ON app.stall_official_uploads TO foodmap_interaction;
+      GRANT EXECUTE ON FUNCTION app.public_official_upload(uuid),app.admin_overview(),
+        app.admin_comments(text,text,text,timestamptz,uuid,integer),
+        app.admin_comment_image(uuid),app.admin_set_comment_status(uuid,text,text),app.admin_delete_comment(uuid)
+        TO foodmap_interaction;
+    END IF;
+    IF to_regclass('app.comment_moderation_notices') IS NOT NULL THEN
+      REVOKE EXECUTE ON FUNCTION app.admin_comments(text,text,text,timestamptz,uuid,integer),
+        app.admin_set_comment_status(uuid,text,text),app.admin_delete_comment(uuid),
+        app.unread_interaction_message_count(),app.interaction_messages(timestamptz,text,integer)
+        FROM foodmap_interaction;
+      GRANT EXECUTE ON FUNCTION app.admin_comments(text,text,text,timestamptz,uuid,integer,boolean),
+        app.admin_set_comment_status(uuid,text,text,boolean),app.admin_delete_comment(uuid,text,boolean),
+        app.admin_recent_operations(),app.admin_activity_week()
+        TO foodmap_interaction;
     END IF;
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN
       GRANT foodmap_interaction TO foodmap_api;

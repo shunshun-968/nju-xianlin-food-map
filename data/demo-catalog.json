@@ -53,7 +53,7 @@
         51,
         31
       ],
-      "description": "第十食堂与二层教工食堂均已按现场照片建立内部窗口模型；教工食堂共 7 个编号窗口。模型尺寸为示意比例。",
+      "description": "第十食堂与二层教工食堂均已按现场照片建立内部窗口模型；教工食堂共 7 个编号窗口，北侧另设抽象示意的自助餐区域。模型尺寸为示意比例。",
       "verified": false
     },
     {
@@ -89,7 +89,7 @@
         13,
         9
       ],
-      "description": "四五六食堂东侧的呢喃小屋，早上在小棚下供应早茶，中午供应饮品，晚上供应烧烤。可切换餐段查看外部场景与详情。",
+      "description": "四五六食堂东侧的呢喃小屋，早上在小棚下供应早茶，中午供应饮品，晚上供应烧烤。可切换餐段查看外部场景，点击小屋或售卖棚查看窗口信息。",
       "verified": false
     },
     {
@@ -205,7 +205,7 @@
       "venueId": "v-10",
       "level": 2,
       "name": "教工食堂",
-      "width": 48,
+      "width": 60,
       "depth": 22,
       "elevation": 4,
       "layoutVersion": 2
@@ -1584,21 +1584,6 @@
       "dishes": []
     },
     {
-      "id": "v-891-f2-dumpling-kiosk",
-      "name": "水饺超市",
-      "position": {
-        "x": 9,
-        "z": 7.4,
-        "width": 3.4,
-        "depth": 1.5,
-        "rotationY": 1.5707963267948966
-      },
-      "floorId": "v-891-f2",
-      "category": "水饺",
-      "photoKey": null,
-      "dishes": []
-    },
-    {
       "id": "v-891-f3-yue-qing-he-w1",
       "floorId": "v-891-f3",
       "name": "悦轻荷",
@@ -1748,8 +1733,8 @@
     {
       "id": "v-891-f3-seafood-hotpot-w1",
       "floorId": "v-891-f3",
-      "name": "渔船海鲜 · 自选老火锅",
-      "category": "海鲜、自选火锅",
+      "name": "刘记德大火锅鸡 · 草本鸡煲",
+      "category": "火锅鸡、草本鸡煲",
       "position": {
         "x": -15,
         "z": -16.5,
@@ -1995,21 +1980,6 @@
       "dishes": []
     },
     {
-      "id": "v-10-f1-dumpling-kiosk",
-      "floorId": "v-10-f1",
-      "name": "水饺超市",
-      "category": "水饺",
-      "position": {
-        "x": -20.1,
-        "z": -1.7,
-        "width": 2.3,
-        "depth": 1.1,
-        "rotationY": -1.5707963267948966
-      },
-      "photoKey": null,
-      "dishes": []
-    },
-    {
       "id": "v-10-f2-window-1-w1",
       "floorId": "v-10-f2",
       "name": "1号 · 轻食",
@@ -2111,6 +2081,21 @@
         "depth": 5.2,
         "rotationY": 0
       },
+      "photoKey": null,
+      "dishes": []
+    },
+    {
+      "id": "v-10-f2-buffet",
+      "name": "自助餐区域",
+      "position": {
+        "x": -24.624999999999996,
+        "z": 4.6,
+        "width": 6.4,
+        "depth": 4.8,
+        "rotationY": 0
+      },
+      "floorId": "v-10-f2",
+      "category": "自助餐",
       "photoKey": null,
       "dishes": []
     },
@@ -2365,21 +2350,6 @@
         "width": 5.2,
         "depth": 5.2,
         "rotationY": 0
-      },
-      "photoKey": null,
-      "dishes": []
-    },
-    {
-      "id": "v-1112-f1-dumpling-kiosk",
-      "floorId": "v-1112-f1",
-      "name": "水饺超市",
-      "category": "水饺",
-      "position": {
-        "x": -11.7,
-        "z": 3,
-        "width": 2.7,
-        "depth": 1.15,
-        "rotationY": -1.5707963267948966
       },
       "photoKey": null,
       "dishes": []

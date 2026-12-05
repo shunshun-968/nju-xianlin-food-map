@@ -6,6 +6,7 @@ import { ContentList } from './ContentList';
 import { readPhotoDraft, savePhotoDraft } from './photo-draft';
 import { readTextDraft, saveTextDraft } from './text-draft';
 import { UserAvatar } from './UserAvatar';
+import { ModerationActions } from './ModerationActions';
 
 const api = '/api/community';
 type State = { likes: number; liked: boolean; saved: boolean; comments?: number };
@@ -54,9 +55,11 @@ export function ContentActions({
 
   return (
     <div className="community-actions">
-      <button type="button" disabled={busy} onClick={() => open('edit')}>
-        编辑
-      </button>
+      {item.status !== 'rejected' && (
+        <button type="button" disabled={busy} onClick={() => open('edit')}>
+          编辑
+        </button>
+      )}
       <button type="button" className="is-danger" disabled={busy} onClick={() => open('delete')}>
         删除
       </button>
@@ -393,6 +396,13 @@ export function StallCommunity({
                   setStateVersion((n) => n + 1);
                 }}
               />
+            ) : tab === 'comments' && account.user?.role === 'admin' && account.writes ? (
+              <ModerationActions id={item.id} onChanged={(message) => {
+                setNotice({ error: false, text: message });
+                if (commentId) showTab('comments');
+                setFeedVersion((n) => n + 1);
+                setStateVersion((n) => n + 1);
+              }} />
             ) : null
           }
         />

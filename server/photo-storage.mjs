@@ -8,6 +8,7 @@ import { fail } from './http.mjs';
 export const photoByteLimit = 8 * 1024 * 1024;
 const allowed = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const maxPixels = 16_000_000;
+const storedImage = /^(?:user|avatar|official-upload)\/[a-f0-9-]{36}\.webp$/;
 
 function format(bytes) {
   if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpeg';
@@ -17,15 +18,32 @@ function format(bytes) {
   return null;
 }
 
+function hasAnimation(bytes, kind) {
+  if (kind === 'jpeg') return false;
+  const png = kind === 'png';
+  const animationChunk = png ? 'acTL' : 'ANIM';
+  // libvips can decode only the default frame of an APNG. Check container
+  // chunks as well, so an animated input is rejected before re-encoding.
+  let offset = png ? 8 : 12;
+  while (offset + (png ? 12 : 8) <= bytes.length) {
+    const type = bytes.toString('ascii', offset + (png ? 4 : 0), offset + (png ? 8 : 4));
+    if (type === animationChunk) return true;
+    if (type === 'IEND') break;
+    const size = png ? bytes.readUInt32BE(offset) : bytes.readUInt32LE(offset + 4);
+    offset += size + (png ? 12 : 8 + (size % 2));
+  }
+  return false;
+}
+
 export function createPhotoStorage(directory) {
   const root = resolve(directory);
   const location = (key) => {
-    if (!/^(?:user|avatar)\/[a-f0-9-]{36}\.webp$/.test(key)) throw fail(404, 'IMAGE_NOT_FOUND');
+    if (!storedImage.test(key)) throw fail(404, 'IMAGE_NOT_FOUND');
     return join(root, key);
   };
   let processing = 0;
   return {
-    async save(photo) {
+    async save(photo, directory = 'user') {
       const contentType = photo.type;
       if (!allowed.has(contentType)) throw fail(415, 'UNSUPPORTED_IMAGE');
       if (photo.size > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
@@ -37,6 +55,7 @@ export function createPhotoStorage(directory) {
         if (!kind || `image/${kind}` !== contentType) throw fail(415, 'UNSUPPORTED_IMAGE');
         let converted;
         try {
+          if (hasAnimation(input, kind)) throw new Error('Unsupported animation');
           const image = sharp(input, { limitInputPixels: maxPixels, failOn: 'warning' });
           const metadata = await image.metadata();
           if (
@@ -59,15 +78,16 @@ export function createPhotoStorage(directory) {
         const { data, info } = converted;
         if (data.length > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
         const id = randomUUID();
-        const key = `user/${id}.webp`;
-        await mkdir(join(root, 'user'), { recursive: true, mode: 0o700 });
-        const file = await open(location(key), 'wx', 0o600);
+        const key = `${directory}/${id}.webp`;
+        const path = location(key);
+        await mkdir(join(root, directory), { recursive: true, mode: 0o700 });
+        const file = await open(path, 'wx', 0o600);
         try {
           await file.writeFile(data);
           await file.sync();
         } catch (error) {
           await file.close();
-          await unlink(location(key)).catch(() => {});
+          await unlink(path).catch(() => {});
           throw error;
         }
         await file.close();
@@ -95,6 +115,7 @@ export function createPhotoStorage(directory) {
         if (!kind || `image/${kind}` !== contentType) throw fail(415, 'UNSUPPORTED_IMAGE');
         let converted;
         try {
+          if (hasAnimation(input, kind)) throw new Error('Unsupported animation');
           const image = sharp(input, { limitInputPixels: maxPixels, failOn: 'warning' });
           const metadata = await image.metadata();
           if (
@@ -152,7 +173,7 @@ export function createPhotoStorage(directory) {
       }
     },
     async remove(key) {
-      if (!/^(?:user|avatar)\/[a-f0-9-]{36}\.webp$/.test(key)) return;
+      if (!storedImage.test(key)) return;
       await unlink(location(key)).catch((error) => {
         if (error.code !== 'ENOENT') throw error;
       });

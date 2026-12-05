@@ -40,6 +40,8 @@ export type Stall = {
   photoKey: string | null;
   /** Optional ordered list of window photo keys for multi-photo carousels. */
   photoKeys?: string[];
+  offering?: string | null;
+  tags?: string[];
   profile?: { number: string | null; source: 'verified' | 'unverified' | 'sample' };
   /** Confirmed breakfast location. Omitted means unknown, not unavailable. */
   breakfast?: boolean;

@@ -28,12 +28,13 @@ import { DetailSheetHandle } from './components/community/DetailSheetHandle';
 import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { prepareCommentDraft } from './components/community/photo-draft';
 import { StallCommunity } from './components/community/StallCommunity';
-import { WindowEditor, WindowProfile } from './components/community/WindowProfile';
+import { WindowProfile } from './components/community/WindowProfile';
 import { communityAvailable } from './services/community';
 import './community.css';
 
 // 校园地图是二维页面；进入建筑时才下载 Three.js 和三维场景。
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
+const AdminPanel = lazy(() => import('./components/community/AdminPanel').then((module) => ({ default: module.AdminPanel })));
 
 export default function App({ initialLoginError = '' }: { initialLoginError?: string }) {
   const [interfaceTheme, setInterfaceTheme] = useInterfaceTheme();
@@ -49,8 +50,12 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
   const [contentEpoch, setContentEpoch] = useState(0);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
+  const [adminView, setAdminView] = useState<{ stallId: string | null } | null>(null);
   const [focusComment, setFocusComment] = useState<{ id: string; nonce: number; single?: boolean } | null>(null);
   const [activeDetailTab, setActiveDetailTab] = useState<'profile' | 'community'>('profile');
+  useEffect(() => {
+    if (account.user?.role !== 'admin') setAdminView(null);
+  }, [account.user?.role]);
   const detailScroll = useRef<HTMLDivElement>(null);
   const communitySection = useRef<HTMLDivElement>(null);
   const refreshCatalog = () => setCatalogEpoch((n) => n + 1);
@@ -425,7 +430,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           logoutAccount={logout}
           favoriteEpoch={favoriteEpoch}
           reloadFavorites={refreshFavorites}
-          onPublished={refreshCatalog}
+          onOpenAdmin={() => setAdminView({ stallId: null })}
           onContentChange={() => setContentEpoch((n) => n + 1)}
           stallName={(id) => data?.stalls.find((row) => row.id === id)?.name}
           openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }}
@@ -440,6 +445,27 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           }}
         />
       </header>
+      {adminView && account.user?.role === 'admin' && (
+        <Suspense fallback={<aside className="account-session-notice" role="status">加载管理后台…</aside>}>
+          <AdminPanel
+            key={account.user.draftScope}
+            initialStallId={adminView.stallId}
+            draftScope={account.user.draftScope}
+            writes={account.writes}
+            onClose={() => setAdminView(null)}
+            onPublished={refreshCatalog}
+            onContentChange={() => setContentEpoch((n) => n + 1)}
+            onOpenStall={(id, commentId) => {
+              const target = data?.stalls.find((row) => row.id === id);
+              const floor = data?.floors.find((row) => row.id === target?.floorId);
+              if (!floor) return;
+              openStall(floor.venueId, floor.id, id);
+              setShowCommunity(true);
+              setFocusComment(commentId ? { id: commentId, nonce: Date.now(), single: true } : null);
+            }}
+          />
+        </Suspense>
+      )}
       {sessionNotice && !accountView && (
         <aside className="account-session-notice">
           <span role="status">{sessionNotice}</span>
@@ -899,8 +925,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
               >
               <div id="window-profile-section">
                 <WindowProfile key={stall.id} stall={stall} />
-                {account.user?.role === 'admin' && account.writes && (
-                  <WindowEditor key={account.user.draftScope} id={stall.id} draftScope={account.user.draftScope} onPublished={refreshCatalog} />
+                {account.user?.role === 'admin' && (
+                  <button type="button" className="xhs-window-edit-entry" aria-haspopup="dialog"
+                    onClick={() => setAdminView({ stallId: stall.id })}>
+                    <UiIcon name="image" size={16} /> 编辑窗口图文
+                  </button>
                 )}
               </div>
               {communityEnabled && (

@@ -46,6 +46,8 @@ function fixture() {
       rotation_y: 0,
       width: 3,
       depth: 2,
+      official_images: [],
+      offering: null,
     },
   ];
   const dishes = Array.from({ length: 120 }, (_, i) => ({
@@ -150,7 +152,7 @@ test('catalog batches its read-only database transaction and preserves values, o
   f.stalls.push({ ...f.stalls[0], id: 'empty' });
   const result = await readCatalog(f.pool);
   assert.equal(f.queries.length, 1);
-  assert.match(f.queries[0], /BEGIN READ ONLY;\s*SET LOCAL ROLE foodmap_reader;/);
+  assert.match(f.queries[0], /BEGIN READ ONLY, ISOLATION LEVEL REPEATABLE READ;\s*SET LOCAL ROLE foodmap_reader;/);
   assert.equal(result.venues[0].floors, 1);
   assert.deepEqual(result.venues[0].campusPosition, [1, 2]);
   assert.equal(result.floors[0].layoutVersion, 7);
@@ -158,6 +160,7 @@ test('catalog batches its read-only database transaction and preserves values, o
   assert.equal(result.stalls[0].dishes[1].price, 12.5);
   assert.equal(result.stalls[0].dishes[119].name, '菜品119');
   assert.deepEqual(result.stalls[1].dishes, []);
+  assert.deepEqual(result.stalls[1].photoKeys, []);
   assert.deepEqual(f.counts(), { connects: 1, releases: 1 });
 });
 

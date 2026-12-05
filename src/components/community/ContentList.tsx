@@ -15,7 +15,7 @@ import { readTextDraft, saveTextDraft } from './text-draft';
 
 const api = '/api/community';
 
-function formatShortDate(iso?: string): string {
+export function formatShortDate(iso?: string): string {
   if (!iso) return '';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
@@ -26,7 +26,7 @@ function formatShortDate(iso?: string): string {
   return sameYear ? `${mm}-${dd}` : `${date.getFullYear()}-${mm}-${dd}`;
 }
 
-function CommentLikeButton({
+export function CommentLikeButton({
   item,
   account,
   onLogin,

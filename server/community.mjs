@@ -1,11 +1,33 @@
 import { asCommunity } from './community-db.mjs';
 import { fail, readBytes, readJson, sendJson, text } from './http.mjs';
 import { photoByteLimit } from './photo-storage.mjs';
-import { publishProfile, readProfile } from './window-profiles.mjs';
+import fieldPhotos from '../src/data/window-photo-keys.json' with { type: 'json' };
+import {
+  lockProfile, officialImageLimit, officialImagesSql, officialUploadKey, publishProfile, readProfile,
+} from './window-profiles.mjs';
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const stallId = /^[\w-]{1,100}$/;
+const messageKey = /^(?:(?:reply|moderation):[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|like:[a-f0-9]{32})$/i;
 const pageSize = 20;
 const toggleTables = { likes: 'stall_likes', favorites: 'stall_favorites' };
+async function adminStalls(db) {
+  const { rows } = await db.query(`SELECT s.id,s.active,v.id AS "venueId",v.name AS "venueName",
+    f.id AS "floorId",f.name AS "floorName",p.window_number AS number,p.source,
+    cardinality(${officialImagesSql('p')})>0 AS "hasOfficialPhotos",
+    CASE WHEN p.source IS NULL THEN s.name ELSE coalesce(p.name,'待补充') END AS name
+    FROM app.stalls s JOIN app.floors f ON f.id=s.floor_id JOIN app.venues v ON v.id=f.venue_id
+    LEFT JOIN app.stall_profiles p ON p.stall_id=s.id ORDER BY v.name,f.level,s.id`);
+  return rows.map((row) => ({
+    ...row,
+    hasPhotos: row.hasOfficialPhotos || Object.hasOwn(fieldPhotos, row.id),
+  }));
+}
+
+function moderationOptions(input) {
+  if (input.notify !== undefined && typeof input.notify !== 'boolean') throw fail(400, 'INVALID_NOTIFICATION');
+  return [text(input.reason, 1000, true), input.notify === true];
+}
 const commentImages = `coalesce((
   SELECT json_agg(json_build_object('id', m.id, 'width', m.width, 'height', m.height)
                   ORDER BY m.created_at,m.id)
@@ -21,53 +43,54 @@ const publicCommentFields = `c.id,c.body,c.created_at AS "createdAt", ${commentI
   EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$2 AND cl.comment_id=c.id) AS liked,
   coalesce(c.user_id=$2,false) AS own`;
 
-async function readAvatarUpload(req) {
+async function readUploadForm(req) {
+  if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data')
+    throw fail(400, 'INVALID_COMMENT_FORM');
   const bytes = await readBytes(req, photoByteLimit + 32_768);
-  let form;
   try {
-    form = await new Response(bytes, {
+    return await new Response(bytes, {
       headers: { 'Content-Type': req.headers['content-type'] },
     }).formData();
   } catch {
     throw fail(400, 'INVALID_COMMENT_FORM');
   }
-  const avatar = form.get('avatar');
+}
+
+async function readAvatarUpload(req) {
+  const avatar = (await readUploadForm(req)).get('avatar');
   if (!(avatar instanceof File) || !avatar.size) throw fail(400, 'INVALID_COMMENT_FORM');
   if (avatar.size > photoByteLimit) throw fail(413, 'BODY_TOO_LARGE');
   return avatar;
 }
 
-async function readPhotoComment(req) {
-  const bytes = await readBytes(req, photoByteLimit + 32_768);
-  let form;
-  try {
-    form = await new Response(bytes, {
-      headers: { 'Content-Type': req.headers['content-type'] },
-    }).formData();
-  } catch {
-    throw fail(400, 'INVALID_COMMENT_FORM');
-  }
+function readPhotos(form, limit, limitError) {
   const photos = form.getAll('photos');
-  if (photos.length > 4) throw fail(400, 'TOO_MANY_PHOTOS');
+  if (photos.length > limit) throw fail(400, limitError);
   if (photos.some((photo) => !(photo instanceof File) || !photo.size))
     throw fail(400, 'INVALID_COMMENT_FORM');
   if (photos.reduce((total, photo) => total + photo.size, 0) > photoByteLimit)
     throw fail(413, 'BODY_TOO_LARGE');
+  return photos;
+}
+
+async function readPhotoComment(req) {
+  const form = await readUploadForm(req);
+  const photos = readPhotos(form, 4, 'TOO_MANY_PHOTOS');
   const rawParent = form.get('parentId');
   const parentId = typeof rawParent === 'string' && rawParent.trim() ? rawParent.trim() : null;
   return { body: text(form.get('body'), 2000), photos, parentId };
 }
 
-function paging(url) {
+function paging(url, idPattern = uuid) {
   const cursor = url.searchParams.get('before');
   if (!cursor) return [null, null, pageSize + 1];
   try {
-    if (!/^[\w-]{1,200}$/.test(cursor)) throw Error();
+    if (!/^[\w-]{1,220}$/.test(cursor)) throw Error();
     const [date, id] = JSON.parse(Buffer.from(cursor, 'base64url'));
     if (
       !/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d/.test(date) ||
       !Number.isFinite(Date.parse(date)) ||
-      !uuid.test(id)
+      !idPattern.test(id)
     )
       throw Error();
     return [date, id, pageSize + 1];
@@ -226,6 +249,52 @@ export function createCommunityHandler({
     }
   }
 
+  async function uploadOfficialPhotos(req, run, actor, id) {
+    throttle(`official-upload:${actor.id}`, 8);
+    if (uploading >= 3) throw fail(429, 'UPLOAD_BUSY');
+    uploading++;
+    const files = [];
+    let committing = false;
+    try {
+      const photos = readPhotos(await readUploadForm(req), officialImageLimit, 'TOO_MANY_OFFICIAL_IMAGES');
+      if (!photos.length) throw fail(400, 'INVALID_COMMENT_FORM');
+      for (const photo of photos) files.push(await storage.save(photo, 'official-upload'));
+      committing = true;
+      await run(async (db) => {
+        await lockProfile(db, id);
+        const draft = await db.query(
+          `SELECT count(*)::int AS count FROM app.stall_official_uploads u
+           WHERE u.stall_id=$1 AND u.uploaded_by=$2 AND NOT EXISTS (
+             SELECT 1 FROM app.stall_profiles p WHERE p.stall_id=u.stall_id
+               AND ('official-upload/' || u.id || '.webp')=ANY(p.official_images))`,
+          [id, actor.id],
+        );
+        if (draft.rows[0].count + files.length > officialImageLimit * 2)
+          throw fail(400, 'TOO_MANY_OFFICIAL_IMAGES');
+        await db.query(
+          'INSERT INTO app.stall_official_uploads(id,stall_id,uploaded_by) SELECT unnest($1::uuid[]),$2,$3',
+          [files.map(({ id }) => id), id, actor.id],
+        );
+      });
+      return { photoKeys: files.map(({ key }) => key) };
+    } catch (error) {
+      if (files.length && !committing) await removeFiles(files.map(({ key }) => key));
+      if (files.length && committing) {
+        const present = await run((db) => db.query(
+          'SELECT id FROM app.stall_official_uploads WHERE id=ANY($1::uuid[])',
+          [files.map(({ id }) => id)],
+        )).catch(() => null);
+        if (present) {
+          const saved = new Set(present.rows.map(({ id }) => id));
+          await removeFiles(files.filter(({ id }) => !saved.has(id)).map(({ key }) => key));
+        }
+      }
+      throw error;
+    } finally {
+      uploading--;
+    }
+  }
+
   return async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
@@ -236,12 +305,15 @@ export function createCommunityHandler({
         return await auth.handle(req, res, url);
       }
       const method = req.method;
-      const [collection, key, sub, extra, tail] = url.pathname
-        .slice('/api/community/'.length)
-        .split('/');
+      const parts = url.pathname.slice('/api/community/'.length).split('/');
+      const [collection, key, sub, extra, tail] = parts;
       const actor = await auth.actor(req);
       const admin = actor?.role === 'admin';
       const write = !['GET', 'HEAD'].includes(method);
+      if (collection === 'admin' || (collection === 'stalls' && sub === 'profile')) {
+        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
+        if (!admin) throw fail(403, 'STAFF_REQUIRED');
+      }
       if (write) {
         auth.checkOrigin(req);
         if (!actor) throw fail(401, 'LOGIN_REQUIRED');
@@ -250,16 +322,107 @@ export function createCommunityHandler({
       }
       const run = (action) => asCommunity(pool, actor, action);
       const json = (data, status = 200) => sendJson(res, status, data);
+      if (parts.length > 5) throw fail(404, 'NOT_FOUND');
+      if (collection === 'admin' && key === 'overview' && sub === undefined && method === 'GET') {
+        return json(await run(async (db) => {
+          const { rows: [row] } = await db.query('SELECT app.admin_overview() AS overview,app.admin_activity_week() AS trend');
+          const stalls = await adminStalls(db);
+          return {
+            ...row.overview,
+            trend: row.trend,
+            coverage: {
+              total: stalls.length,
+              photographed: stalls.filter((stall) => stall.hasPhotos).length,
+              verified: stalls.filter((stall) => stall.source === 'verified').length,
+            },
+          };
+        }));
+      }
+      if (collection === 'admin' && key === 'audit' && sub === undefined && method === 'GET') {
+        const { rows } = await run((db) => db.query('SELECT app.admin_recent_operations() AS items'));
+        return json(rows[0]);
+      }
+      if (collection === 'admin' && key === 'stalls' && sub === undefined && method === 'GET') {
+        return json({ items: await run(adminStalls) });
+      }
+      if (collection === 'admin' && key === 'stalls' && stallId.test(sub ?? '') && extra === 'photos') {
+        if (tail === undefined && method === 'POST')
+          return json(await uploadOfficialPhotos(req, run, actor, sub), 201);
+        if (tail === undefined && method === 'GET') {
+          const { rows } = await run((db) => db.query(
+            `SELECT u.id FROM app.stall_official_uploads u WHERE u.stall_id=$1 AND u.uploaded_by=$2
+             AND NOT EXISTS (SELECT 1 FROM app.stall_profiles p WHERE p.stall_id=u.stall_id
+               AND ('official-upload/' || u.id || '.webp')=ANY(p.official_images))
+             ORDER BY u.id`,
+            [sub, actor.id],
+          ));
+          return json({ photoKeys: rows.map(({ id }) => officialUploadKey(id)) });
+        }
+        if (method === 'DELETE' && uuid.test(tail ?? '')) {
+          const deleted = await run(async (db) => {
+            await lockProfile(db, sub);
+            const profile = await readProfile(db, sub);
+            if (profile.photoKeys.includes(officialUploadKey(tail.toLowerCase())))
+              throw fail(409, 'PHOTO_ALREADY_PUBLISHED');
+            return db.query(
+              'DELETE FROM app.stall_official_uploads WHERE stall_id=$1 AND uploaded_by=$2 AND id=$3 RETURNING id',
+              [sub, actor.id, tail],
+            );
+          });
+          await removeFiles(deleted.rows.map(({ id }) => officialUploadKey(id)));
+          return json({ ok: true });
+        }
+      }
+      if (collection === 'admin' && key === 'comments' && sub === undefined && method === 'GET') {
+        const filter = url.searchParams.get('stallId') || null;
+        const q = text(url.searchParams.get('q')?.trim(), 200, true);
+        const status = url.searchParams.get('status') || null;
+        const hasPhotos = url.searchParams.get('hasPhotos') === '1';
+        if ((filter && !stallId.test(filter)) || (status && !['pending', 'approved', 'rejected'].includes(status)))
+          throw fail(400, 'INVALID_FILTER');
+        const { rows } = await run((db) => db.query(
+          'SELECT * FROM app.admin_comments($1,$2,$3,$4,$5,$6,$7)',
+          [filter, q, status, ...paging(url), hasPhotos],
+        ));
+        return json(page(rows.map(({ item, cursor }) => ({ ...item, cursor }))));
+      }
+      if (collection === 'admin' && key === 'comments' && uuid.test(sub ?? '') && extra === undefined) {
+        if (method === 'PATCH') {
+          const input = await readJson(req);
+          if (!['approved', 'rejected'].includes(input.status)) throw fail(400, 'INVALID_STATUS');
+          const [reason, notify] = moderationOptions(input);
+          const { rows } = await run((db) => db.query(
+            'SELECT app.admin_set_comment_status($1,$2,$3,$4) AS updated',
+            [sub, input.status, reason, notify && input.status === 'rejected'],
+          ));
+          if (!rows[0].updated) throw fail(404, 'CONTENT_NOT_FOUND');
+          return json({ ok: true, status: input.status });
+        }
+        if (method === 'DELETE') {
+          const input = req.headers['content-type'] ? await readJson(req) : {};
+          const { rows } = await run((db) => db.query(
+            'SELECT app.admin_delete_comment($1,$2,$3) AS keys', [sub, ...moderationOptions(input)],
+          ));
+          if (!rows[0].keys) throw fail(404, 'CONTENT_NOT_FOUND');
+          await removeFiles(rows[0].keys);
+          return json({ ok: true });
+        }
+      }
+      if (collection === 'admin' && key === 'comment-images' && uuid.test(sub ?? '') &&
+          extra === 'file' && tail === undefined && method === 'GET') {
+        const { rows } = await run((db) => db.query('SELECT app.admin_comment_image($1) AS key', [sub]));
+        if (!rows[0].key) throw fail(404, 'IMAGE_NOT_FOUND');
+        return await storage.read(rows[0].key, res);
+      }
       if (tail !== undefined || (extra && collection !== 'stalls')) throw fail(404, 'NOT_FOUND');
-
-      if (collection === 'admin' && key === 'stalls' && !sub && method === 'GET') {
-        if (!admin) throw fail(403, 'STAFF_REQUIRED');
-        const { rows } = await run((db) =>
-          db.query(`SELECT s.id,s.active,
-          CASE WHEN p.source IS NULL THEN s.name ELSE coalesce(p.name,'待补充') END AS name
-          FROM app.stalls s LEFT JOIN app.stall_profiles p ON p.stall_id=s.id ORDER BY s.floor_id,s.id`),
-        );
-        return json({ items: rows });
+      if (collection === 'official-images' && uuid.test(key ?? '') && sub === 'file' && method === 'GET') {
+        const { rows } = await run((db) => db.query(
+          `SELECT app.public_official_upload($1) OR EXISTS (
+            SELECT 1 FROM app.stall_official_uploads WHERE id=$1) AS available`,
+          [key],
+        ));
+        if (!rows[0].available) throw fail(404, 'IMAGE_NOT_FOUND');
+        return await storage.read(officialUploadKey(key.toLowerCase()), res);
       }
 
       if (collection === 'account' && !key && method === 'PATCH') {
@@ -277,7 +440,8 @@ export function createCommunityHandler({
             `SELECT
               (SELECT count(*)::int FROM app.comments WHERE user_id=$1) AS comments,
               (SELECT count(*)::int FROM app.stall_favorites WHERE user_id=$1) AS favorites,
-              app.user_received_likes($1) AS "receivedLikes"`,
+              app.user_received_likes($1) AS "receivedLikes",
+              app.unread_message_count() AS "unreadMessages"`,
             [actor.id],
           ),
         );
@@ -385,13 +549,11 @@ export function createCommunityHandler({
           return json({ selected: method === 'PUT' });
         }
         if (sub === 'profile' && ['GET', 'PUT'].includes(method)) {
-          if (!admin) throw fail(403, 'STAFF_REQUIRED');
-          const profile = method === 'PUT' ? await readJson(req, 96_000) : null;
-          return json(
-            await run((db) =>
-              profile ? publishProfile(db, actor, key, profile) : readProfile(db, key),
-            ),
-          );
+          if (method === 'GET') return json(await run((db) => readProfile(db, key)));
+          const input = await readJson(req, 320_000);
+          const { profile, removedKeys } = await run((db) => publishProfile(db, actor, key, input));
+          await removeFiles(removedKeys);
+          return json(profile);
         }
         if (sub === 'state' && method === 'GET') {
           const { rows } = await run(async (db) => {
@@ -564,6 +726,48 @@ export function createCommunityHandler({
         });
         await removeFiles(keys);
         return json({ ok: true });
+      }
+
+      if (collection === 'mine' && key === 'messages' && sub === 'unread' && method === 'GET') {
+        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
+        const { rows } = await run((db) =>
+          db.query('SELECT app.unread_message_count() AS unread'),
+        );
+        return json({ unread: rows[0]?.unread ?? 0 });
+      }
+
+      if (collection === 'mine' && key === 'messages' && sub === 'read' && method === 'POST') {
+        const { rows } = await run(async (db) => {
+          await db.query(
+            `UPDATE app.users
+             SET messages_read_at = GREATEST(coalesce(messages_read_at, '-infinity'::timestamptz), now())
+             WHERE id=$1`,
+            [actor.id],
+          );
+          return db.query('SELECT app.unread_message_count() AS unread');
+        });
+        return json({ ok: true, unread: rows[0]?.unread ?? 0 });
+      }
+
+      if (collection === 'mine' && key === 'messages' && !sub && method === 'GET') {
+        if (!actor) throw fail(401, 'LOGIN_REQUIRED');
+        const [before, id, limit] = paging(url, messageKey);
+        const result = await run(async (db) => {
+          const { rows } = await db.query(
+            `SELECT id, kind, stall_id AS "stallId", comment_id AS "commentId",
+               target_comment_id AS "targetCommentId", body,
+               target_excerpt AS "targetExcerpt", target_image_id AS "targetImageId",
+               images, nickname, avatar_id AS "avatarId", avatar_color AS "avatarColor",
+               likes, liked, unread, created_at AS "createdAt", cursor
+             FROM app.user_messages($1::timestamptz, $2::text, $3::integer)`,
+            [before, id, limit],
+          );
+          const { rows: unreadRows } = await db.query(
+            'SELECT app.unread_message_count() AS unread',
+          );
+          return { ...page(rows), unreadCount: unreadRows[0]?.unread ?? 0 };
+        });
+        return json(result);
       }
 
       if (collection === 'mine' && key === 'replies' && !sub && method === 'GET') {

@@ -20,7 +20,7 @@
 
 ## 2. 准备目标环境
 
-按 DEPLOYMENT.md 部署。目标 PostgreSQL 应与源一致或在测试通过的更高版本，`pg_dump/pg_restore` 客户端不能低于源服务端。源连接使用直连或 session pooler，不能使用 transaction pooler。
+按 DEPLOYMENT.md 部署。目标 PostgreSQL 应与源使用相同主版本，或使用通过演练的更高主版本。备份和恢复都使用与源数据库主版本一致的客户端，执行前用 `pg_dump --version` 和 `pg_restore --version` 核对。例如，源库是 PostgreSQL 16 时使用两种工具的 16.x 版本，避免较新工具生成目标服务器不支持的 SQL。源连接使用直连或 session pooler，不能使用 transaction pooler。
 
 恢复必须选择 **全新且不存在 app schema 的数据库**。不要先对目标执行 `db:migrate`，否则恢复脚本会拒绝覆盖。先启动 `docker compose up -d db`，为恢复配置本机的 PostgreSQL 客户端连接（SSH 隧道或受控运维网络）；恢复后再启动其余服务。
 

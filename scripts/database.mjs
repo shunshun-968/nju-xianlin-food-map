@@ -1,4 +1,4 @@
-// Backup/restore requires pg_dump and pg_restore of the source major version or newer.
+// Use pg_dump and pg_restore matching the source PostgreSQL major version.
 import pg from 'pg';
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';

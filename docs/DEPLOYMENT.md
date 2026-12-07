@@ -52,7 +52,11 @@ docker compose --profile demo run --rm seed
 
 以下配置由 Docker/Nginx 与 Node API 执行。当前 GitHub Pages 构建使用 `VITE_DATA_SOURCE=mock`，不会运行这两个服务，因此修改这些文件不会改变现有 Pages 站点的传输线路或响应头。
 
-Docker 构建在 Vite 输出后运行 `node scripts/precompress.mjs dist`，为大于 1 KB 且确实能缩小的 HTML、JavaScript、CSS、JSON、SVG 和 WASM 生成无损 `.gz` 副本。原文件、图片与模型内容不变。Nginx 按客户端 `Accept-Encoding` 协商发送预压缩文件；没有副本时动态 gzip，响应包含 `Vary: Accept-Encoding`。此项减少首次访问的传输字节，不要求浏览器已有缓存。[Nginx 预压缩说明](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html)
+Docker 构建在 Vite 输出后运行 `node scripts/precompress.mjs dist`，为大于 1 KB 且确实能缩小的 HTML、JavaScript、CSS、JSON、SVG 和 WASM 生成无损 `.gz` 副本。Nginx 按客户端 `Accept-Encoding` 协商发送预压缩文件。没有副本时动态 gzip，响应包含 `Vary: Accept-Encoding`。[Nginx 预压缩说明](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html)
+
+- 地图在构建时按 0.55 米容差简化外围开放道路的绘制路径。校园核心几何、可点击场所、道路标签和原始地图数据保持完整，客户端仍按视口读取分块。
+- 第十食堂与教工食堂外观的静态合批网格在构建时生成。Web 镜像用带内容哈希的 URL 提供压缩资源，浏览器加载后的模型继续使用原有材质、日夜光照与入口拾取。加载失败可回退到原来的本地合批。其余场所及室内模型沿用各自的生成流程。
+- API 镜像在构建时用 Sharp 生成最长边至多 768 像素的窗口实拍 WebP 预览。详情轮播从 `/backend/media/windows/preview/` 加载，点击查看大图时读取原图。用户上传文件及其存储卷沿用原流程。
 
 带哈希的 `/assets/` 和地图分块使用一年不可变缓存；HTML、地图目录及其他未版本化文件使用 `no-cache` 重验证。缺失的静态资源直接返回 404，不回退成 HTML。API 与公开媒体保留各自的缓存策略；API 连接通过上游 keepalive 复用。所有路径继续继承原有安全响应头。
 

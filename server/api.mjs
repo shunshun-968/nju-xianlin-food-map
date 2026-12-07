@@ -7,6 +7,7 @@ import { readCatalog, readHealth } from './catalog.mjs';
 const encodeBrotli = promisify(brotliCompress);
 const encodeGzip = promisify(gzip);
 const windowMediaDir = new URL('../public/media/windows/', import.meta.url);
+const windowPreviewDir = new URL('../public/media/window-previews/', import.meta.url);
 
 function encodingFor(header = '') {
   const accepted = new Map(
@@ -68,10 +69,10 @@ export function createApiHandler({ pool, origins, logError = console.error }) {
         res.setHeader('Allow', 'GET, HEAD');
         return error(405, 'METHOD_NOT_ALLOWED');
       }
-      const match = /^\/media\/windows\/([a-z0-9-]+\/[a-z0-9-]+\.webp)$/.exec(req.url);
+      const match = /^\/media\/windows\/(preview\/)?([a-z0-9-]+\/[a-z0-9-]+\.webp)$/.exec(req.url);
       if (!match) return error(404, 'NOT_FOUND');
       try {
-        const image = await readFile(new URL(match[1], windowMediaDir));
+        const image = await readFile(new URL(match[2], match[1] ? windowPreviewDir : windowMediaDir));
         res.setHeader('Content-Type', 'image/webp');
         res.setHeader('Content-Length', image.length);
         res.setHeader('Cache-Control', 'public, max-age=3600');

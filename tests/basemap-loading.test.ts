@@ -13,12 +13,23 @@ import {
 } from '../src/lib/basemap-loading';
 import type { CampusBasemap } from '../src/lib/campus-basemap';
 import { openBasemapStorage } from '../src/lib/basemap-storage';
+import { simplifyContextRoad } from '../scripts/osm/build-runtime.mjs';
 
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const manifest: MapManifest = read('../public/osm/runtime/index.json');
 const full: CampusBasemap = read('../public/osm/campus-render.json');
 const chunk = (file: string): FeatureChunk => read(`../public/osm/runtime/${file}`);
 const baseUrl = 'https://example.test/nju-xianlin-food-map/osm/runtime/';
+
+test('prepared context roads preserve endpoints, bends and independent subpaths', () => {
+  assert.equal(
+    simplifyContextRoad('M0 0L1 0.14L2 0L2 2M5 5L6 5L7 5'),
+    'M0 0L2 0L2 2M5 5L7 5',
+  );
+  for (const unsupported of ['M0 0L1 1L2 0Z', 'M0 0Q1 2 3 4', 'L1 2', 'M1 1 L2 2']) {
+    assert.equal(simplifyContextRoad(unsupported), unsupported);
+  }
+});
 
 test('a first visit starts core loading from the HTML manifest without a directory request or cache', async () => {
   const requests: string[] = [];

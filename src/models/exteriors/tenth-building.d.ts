@@ -1,2 +1,3 @@
 import type { ExteriorGeometryModel } from './types';
-export function createBuilding(): ExteriorGeometryModel;
+export type PreparedTenthBatches = Record<string, Array<{ count: number; geometry: unknown } | null>>;
+export function createBuilding(options?: { preparedBatches?: PreparedTenthBatches }): ExteriorGeometryModel;

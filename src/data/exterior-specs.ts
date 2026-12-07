@@ -1,4 +1,28 @@
 import type { ExteriorGeometryModel } from '../models/exteriors/types';
+import type { PreparedTenthBatches } from '../models/exteriors/tenth-building.js';
+
+let tenthBatches: Promise<PreparedTenthBatches | undefined> | undefined;
+
+function prepareTenthBatches() {
+  const file = import.meta.env?.VITE_TENTH_BATCHES;
+  if (typeof file !== 'string' || !/^tenth-batches\.[a-f0-9]{16}\.json$/.test(file)) return undefined;
+  tenthBatches ??= fetch(`${import.meta.env.BASE_URL}models/prepared/${file}`, {
+    cache: 'force-cache',
+    signal: AbortSignal.timeout?.(3500),
+  })
+    .then(async (response) => {
+      if (!response.ok) throw new Error(`Prepared model HTTP ${response.status}`);
+      const batches = await response.json();
+      if (!batches || typeof batches !== 'object' || Array.isArray(batches))
+        throw new Error('Invalid prepared model');
+      return batches as PreparedTenthBatches;
+    })
+    .catch(() => {
+      tenthBatches = undefined;
+      return undefined;
+    });
+  return tenthBatches;
+}
 
 type ExteriorSpec = {
   camera: [number, number, number];
@@ -39,7 +63,13 @@ export const exteriorBuildings: Readonly<Record<string, ExteriorSpec>> = {
       'tenth-north': 'v-10-f1',
       'faculty-north': 'v-10-f2',
     },
-    load: () => import('../models/exteriors/tenth-building.js'),
+    load: async () => {
+      const [factory, preparedBatches] = await Promise.all([
+        import('../models/exteriors/tenth-building.js'),
+        prepareTenthBatches(),
+      ]);
+      return { createBuilding: () => factory.createBuilding({ preparedBatches }) };
+    },
   },
   'v-891': {
     camera: [-90, 60, 112],

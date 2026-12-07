@@ -50,13 +50,13 @@ export const ENTRANCE_SIGNS = {
 };
 
 /** Per-building cache; the model owns and disposes every returned texture. */
-export function createSignFactory({ tiledBacking, registerTexture }) {
+export function createSignFactory({ tiledBacking, registerTexture, createCanvas = () => document.createElement("canvas") }) {
   const masks = new Map();
 
   function lettering(style) {
     const key = `${style.text}/${style.subtitle ?? ""}/${style.aspect}`;
     if (masks.has(key)) return masks.get(key);
-    const canvas = document.createElement("canvas");
+    const canvas = createCanvas();
     canvas.width = style.vertical ? 512 : style.text.length === 1 ? 512 : 2048;
     canvas.height = Math.round(canvas.width / style.aspect);
     const c = canvas.getContext("2d");

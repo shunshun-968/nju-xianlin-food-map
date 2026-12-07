@@ -6,7 +6,7 @@ import type { Stall } from '../../domain';
 import type { InterfaceTheme } from '../../lib/use-interface-theme';
 import { NinanMealTabs } from '../NinanHutDetails';
 import { UiIcon } from '../UiIcon';
-import { windowPhotoUrl } from './window-photo-url';
+import { windowPhotoPreviewUrl, windowPhotoUrl } from './window-photo-url';
 
 import { openImageLightbox } from './ImageLightbox';
 type DisplayProfile = Pick<
@@ -135,11 +135,16 @@ export function WindowProfile({
               >
                 <img
                   loading={idx === 0 ? 'eager' : 'lazy'}
-                  src={src}
+                  src={windowPhotoPreviewUrl(src)}
                   alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
-                  onError={() =>
-                    setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]))
-                  }
+                  onError={(event) => {
+                    const image = event.currentTarget;
+                    if (image.getAttribute('src') !== src) {
+                      image.src = src;
+                      return;
+                    }
+                    setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]));
+                  }}
                 />
               </button>
             ))}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { change, request, type Account, type Content } from '../../services/community';
 import { UiIcon } from '../UiIcon';
 import { CommentPhotos } from './CommentPhotos';
@@ -114,9 +115,8 @@ export function StallCommunity({
   stallId,
   account,
   mobile,
-  expanded,
   writing,
-  expandDetail,
+  composerHost,
   onWritingChange,
   onLogin,
   onFavorite,
@@ -128,9 +128,8 @@ export function StallCommunity({
   stallId: string;
   account: Account;
   mobile: boolean;
-  expanded: boolean;
   writing: boolean;
-  expandDetail: () => void;
+  composerHost: HTMLElement | null;
   onWritingChange: (writing: boolean) => void;
   onLogin: () => void;
   onFavorite: () => void;
@@ -152,7 +151,6 @@ export function StallCommunity({
   const [showPhotoTray, setShowPhotoTray] = useState(false);
   const commentHeading = useRef<HTMLHeadingElement>(null);
   const commentInput = useRef<HTMLInputElement>(null);
-  const swipe = useRef<{ x: number; y: number } | null>(null);
   const [stateVersion, setStateVersion] = useState(0);
   const [feedVersion, setFeedVersion] = useState(0);
   const [stateError, setStateError] = useState('');
@@ -336,24 +334,6 @@ export function StallCommunity({
       <div
         className="community-feed-pane xhs-feed-pane"
         hidden={writing}
-        onTouchStart={(event) => {
-          const touch = event.touches[0];
-          swipe.current =
-            mobile && !expanded && event.touches.length === 1
-              ? { x: touch.clientX, y: touch.clientY }
-              : null;
-        }}
-        onTouchCancel={() => {
-          swipe.current = null;
-        }}
-        onTouchEnd={(event) => {
-          const start = swipe.current;
-          const touch = event.changedTouches[0];
-          swipe.current = null;
-          if (!start || !touch) return;
-          const dy = start.y - touch.clientY;
-          if (dy > 36 && dy > Math.abs(start.x - touch.clientX)) expandDetail();
-        }}
       >
         {commentId && (
           <div className="community-feed-title">
@@ -408,7 +388,8 @@ export function StallCommunity({
         />
       </div>
 
-      {!commentId && (
+      {(mobile || !commentId) && (
+        <CommentComposerPortal host={composerHost}>
         <form className="xhs-bottom-composer" onSubmit={sendComment}>
           {(showPhotoTray || photos.length > 0) && (
             <div className="xhs-photo-tray">
@@ -501,7 +482,12 @@ export function StallCommunity({
             )}
           </div>
         </form>
+        </CommentComposerPortal>
       )}
     </section>
   );
+}
+
+function CommentComposerPortal({ host, children }: { host: HTMLElement | null; children: ReactNode }) {
+  return host ? createPortal(children, host) : children;
 }

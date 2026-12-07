@@ -677,7 +677,10 @@ export function AccountPanel({
               ) : (
                 <p>校园账号登录暂未开放。</p>
               )}
-              <p className="login-privacy">请诸君放心，本网站不采用实名制，不向其他用户展示任何私人信息</p>
+              <p className="login-privacy">
+                <span>请诸君放心，本网站不采用实名制，</span>
+                <span>不向其他用户展示任何私人信息</span>
+              </p>
             </div>
           ))}
         {notice && (

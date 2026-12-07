@@ -18,12 +18,14 @@ type DisplayProfile = Pick<
 
 export function WindowProfile({
   stall,
+  allowPointerLightbox,
   theme = 'day',
   onThemeChange,
   ninanMeal,
   onNinanMealChange,
 }: {
   stall: DisplayProfile;
+  allowPointerLightbox?: () => boolean;
   theme?: InterfaceTheme;
   onThemeChange?: (theme: InterfaceTheme) => void;
   ninanMeal?: NinanMealMode;
@@ -38,6 +40,7 @@ export function WindowProfile({
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
+  const pressedPhoto = useRef<string | null>(null);
 
   const photos = useMemo(() => {
     const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys, {
@@ -120,7 +123,15 @@ export function WindowProfile({
                 type="button"
                 className="window-carousel-slide"
                 aria-label={`查看大图：${stall.name}${total > 1 ? ` 第 ${idx + 1} 张` : ''}`}
-                onClick={() => openImageLightbox(lightboxItems, idx)}
+                onPointerDown={() => {
+                  pressedPhoto.current = (allowPointerLightbox?.() ?? true) ? src : null;
+                }}
+                onPointerCancel={() => { pressedPhoto.current = null; }}
+                onClick={(event) => {
+                  const intentional = event.detail === 0 || pressedPhoto.current === src;
+                  pressedPhoto.current = null;
+                  if (intentional) openImageLightbox(lightboxItems, idx);
+                }}
               >
                 <img
                   loading={idx === 0 ? 'eager' : 'lazy'}

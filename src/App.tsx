@@ -111,11 +111,21 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   }, []);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
   const [detailExpanded, setDetailExpanded] = useState(false);
+  const [detailHeight, setDetailHeight] = useState<number | 'collapsed' | null>(null);
+  const [composerHost, setComposerHost] = useState<HTMLDivElement | null>(null);
+  const mapPickedAt = useRef(-Infinity);
+  const detailCollapsed = detailHeight === 'collapsed';
+
+  function expandDetail(expanded: boolean) {
+    setDetailHeight(null);
+    setDetailExpanded(expanded);
+  }
   const [writingComment, setWritingComment] = useState(false);
   const communityEnabled = communityAvailable();
   const detailDocked = mobile && communityEnabled;
   useEffect(() => {
     setDetailExpanded(false);
+    setDetailHeight(null);
     setWritingComment(false);
     if (!stallId) {
       setFocusComment(null);
@@ -193,7 +203,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         event.preventDefault();
         if (showInfo) setShowInfo(false);
         else if (detailDocked && writingComment) setWritingComment(false);
-        else if (detailDocked && detailExpanded) setDetailExpanded(false);
+        else if (detailDocked && detailExpanded) expandDetail(false);
         else if (stallId) setStallId(null);
         else if (view.level === 'floor') navigate({ level: 'building', venueId: view.venueId });
         else if (view.level === 'building') navigate({ level: 'campus' });
@@ -273,7 +283,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         const floor = data.floors.find((f) => f.id === id);
         if (floor) navigate({ level: 'floor', venueId: floor.venueId, floorId: id });
       }
-      if (kind === 'stall') setStallId(id);
+      if (kind === 'stall') {
+        // Keep the follow-up tap on a newly covered map position from opening a photo.
+        mapPickedAt.current = performance.now();
+        setStallId(id);
+      }
     },
     [data, navigate],
   );
@@ -854,9 +868,23 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           </div>
           {stall && (
             <DraggableDetailPanel docked={detailDocked}>
-            <aside key={stall.id} className={`detail-panel${communityEnabled ? ' detail-with-community' : ''}${detailDocked && detailExpanded ? ' is-expanded' : ''}${detailDocked && writingComment ? ' is-writing' : ''}`} aria-label="窗口详情">
+            <aside
+              key={stall.id}
+              className={`detail-panel${communityEnabled ? ' detail-with-community' : ''}${detailDocked && detailExpanded ? ' is-expanded' : ''}${detailDocked && writingComment ? ' is-writing' : ''}${detailDocked && detailCollapsed ? ' is-collapsed' : ''}`}
+              style={detailDocked && !writingComment && typeof detailHeight === 'number' ? { height: `${detailHeight}px` } : undefined}
+              aria-label="窗口详情"
+            >
               {detailDocked && !writingComment && (
-                <DetailSheetHandle expanded={detailExpanded} onChange={setDetailExpanded} />
+                <DetailSheetHandle
+                  expanded={detailExpanded}
+                  collapsed={detailCollapsed}
+                  onToggle={() => expandDetail(!detailExpanded)}
+                  onResize={(height) => {
+                    setDetailExpanded(false);
+                    setDetailHeight(height);
+                  }}
+                  onClose={() => setStallId(null)}
+                />
               )}
               <div
                 className="detail-top"
@@ -886,8 +914,9 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     aria-pressed={activeDetailTab === 'profile'}
                     aria-controls="window-profile-section"
                     onClick={() => {
+                      if (detailCollapsed) expandDetail(false);
                       setActiveDetailTab('profile');
-                      detailScroll.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      requestAnimationFrame(() => detailScroll.current?.scrollTo({ top: 0, behavior: 'smooth' }));
                     }}
                   >
                     窗口资料
@@ -896,8 +925,17 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     aria-pressed={activeDetailTab === 'community'}
                     aria-controls="window-community-section"
                     onClick={() => {
+                      if (detailCollapsed) expandDetail(false);
                       setActiveDetailTab('community');
-                      communitySection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      requestAnimationFrame(() => {
+                        const body = detailScroll.current;
+                        const section = communitySection.current;
+                        if (!body || !section) return;
+                        body.scrollTo({
+                          top: body.scrollTop + section.getBoundingClientRect().top - body.getBoundingClientRect().top,
+                          behavior: 'smooth',
+                        });
+                      });
                     }}
                   >
                     <UiIcon name="message" size={16} /> 评论与图片
@@ -926,6 +964,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 <WindowProfile
                   key={stall.id}
                   stall={stall}
+                  allowPointerLightbox={detailDocked ? () => performance.now() - mapPickedAt.current >= 350 : undefined}
                   theme={interfaceTheme}
                   onThemeChange={setInterfaceTheme}
                   ninanMeal={ninanMeal}
@@ -947,9 +986,8 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     stallId={stall.id}
                     account={account}
                     mobile={detailDocked}
-                    expanded={detailExpanded}
                     writing={detailDocked && writingComment}
-                    expandDetail={() => setDetailExpanded(true)}
+                    composerHost={detailDocked ? composerHost : null}
                     onWritingChange={setWritingComment}
                     onLogin={() => setAccountView('login')}
                     onFavorite={refreshFavorites}
@@ -961,6 +999,9 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 </div>
               )}
               </div>
+              {detailDocked && (
+                <div ref={setComposerHost} className="stall-community detail-docked-composer" />
+              )}
             </aside>
             </DraggableDetailPanel>
           )}

@@ -88,7 +88,12 @@
   margin: 12px 0 0;
   color: var(--muted);
   font-size: 12px;
-  text-wrap: balance;
+  container-type: inline-size;
+}
+.login-privacy > span {
+  display: block;
+  font-size: min(12px, 6cqi);
+  white-space: nowrap;
 }
 .xhs-campus-account {
   margin: 6px 0 0;
@@ -752,6 +757,7 @@
   }
   .app.floating-shell .detail-panel-anchor.is-docked > .detail-panel.detail-with-community {
     height: calc(var(--detail-viewport-height, 100dvh) * 0.72);
+    max-height: var(--detail-viewport-height, 100dvh);
     padding: 0 0 env(safe-area-inset-bottom);
     border-width: 1px 0 0;
     border-radius: 0;
@@ -2625,13 +2631,44 @@
     overflow: visible;
     padding: 8px 16px 14px;
   }
-  .is-docked .xhs-bottom-composer {
-    position: sticky;
-    bottom: 0;
-    z-index: 3;
-    margin-top: auto;
-    padding-inline: 12px;
-    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  .app.floating-shell .detail-panel-anchor.is-docked > .detail-panel.is-collapsed {
+    height: auto;
+  }
+  .app.floating-shell .detail-panel-anchor.is-docked > .detail-panel.is-dragging {
+    height: var(--detail-drag-height) !important;
+    transition: none;
+  }
+  .is-docked .detail-panel.is-collapsed > :is(.detail-unified-body, .detail-docked-composer) {
+    display: none;
+  }
+  .is-docked .stall-community.detail-docked-composer {
+    flex: none;
+    height: auto;
+  }
+  .is-docked .detail-docked-composer .xhs-bottom-composer {
+    padding-inline: 10px;
+  }
+  .is-docked .detail-docked-composer .xhs-bottom-bar {
+    gap: 4px;
+    padding: 5px 0 3px;
+  }
+  .is-docked .xhs-bottom-actions {
+    flex: none;
+    gap: 1px;
+  }
+  .is-docked .stall-community .xhs-bar-action {
+    min-height: 44px;
+    padding: 2px 4px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .is-docked .xhs-bar-action > svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .is-docked .xhs-photo-tray {
+    max-height: min(160px, calc(var(--detail-viewport-height, 100dvh) * 0.28));
   }
   .is-docked .xhs-comment-body {
     font-size: 13.5px;
@@ -2649,12 +2686,8 @@
     padding: 4px 14px;
     font-size: 12.5px;
   }
-  .is-docked .stall-community .xhs-bar-action {
-    min-height: 34px;
-    font-size: 12px;
-  }
   .is-docked .stall-community .xhs-input-pill input {
-    font-size: 14px;
+    font-size: 16px;
   }
 }
 

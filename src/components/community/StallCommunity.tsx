@@ -124,6 +124,7 @@ export function StallCommunity({
   contentEpoch,
   focusComment,
   onFocusConsumed,
+  onAdminManageComment,
 }: {
   stallId: string;
   account: Account;
@@ -138,6 +139,7 @@ export function StallCommunity({
   contentEpoch: number;
   focusComment?: { id: string; nonce: number; single?: boolean } | null;
   onFocusConsumed?: () => void;
+  onAdminManageComment?: (stallId: string, commentId: string) => void;
 }) {
   const path = `${api}/stalls/${encodeURIComponent(stallId)}`;
   const draftKey = `foodmap:comment:${stallId}`;
@@ -378,6 +380,11 @@ export function StallCommunity({
           emptyActionLabel="抢首评"
           label={tab === 'comments' ? (commentId ? '讨论详情' : '公开评论') : '公开用户图片'}
           empty={tab === 'comments' ? '还没有评论哦' : '暂无评论配图。'}
+          onAdminDelete={
+            tab === 'comments' && account.user?.role === 'admin' && onAdminManageComment
+              ? (item) => onAdminManageComment(stallId, item.id)
+              : undefined
+          }
           actions={(item) =>
             tab === 'images' && item.commentId ? (
               <button

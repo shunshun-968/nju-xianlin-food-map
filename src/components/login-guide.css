@@ -1,0 +1,279 @@
+.login-guide-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 165;
+  pointer-events: none;
+  animation: login-guide-enter 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-guide-layer.is-closing {
+  animation: login-guide-exit 210ms ease-out both;
+}
+
+.login-guide-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* Soft pulsing ring framing the header login button */
+.login-guide-target-ring {
+  position: fixed;
+  border-radius: 999px;
+  border: 2px dashed rgba(242, 168, 194, 0.85);
+  box-shadow:
+    0 0 0 4px rgba(158, 201, 242, 0.22),
+    0 4px 16px rgba(242, 168, 194, 0.24);
+  pointer-events: none;
+  animation: login-guide-ring 2.4s ease-in-out infinite;
+}
+
+.login-guide-layer[data-night='true'] .login-guide-target-ring {
+  border-color: rgba(255, 231, 158, 0.78);
+  box-shadow:
+    0 0 0 4px rgba(183, 158, 230, 0.2),
+    0 0 20px rgba(215, 185, 248, 0.36);
+}
+
+/* Looping dashed flight path */
+.login-guide-trail {
+  filter: drop-shadow(0 2px 4px rgba(124, 146, 178, 0.16));
+  animation: login-guide-dash 18s linear infinite;
+}
+
+.login-guide-layer[data-night='true'] .login-guide-trail {
+  filter: drop-shadow(0 0 5px rgba(183, 199, 247, 0.55));
+}
+
+/* Origami paper airplane gentle bobbing along its flight heading */
+.login-guide-plane-bob {
+  animation: login-guide-plane-bob 2.8s ease-in-out infinite;
+}
+
+/* Interactive cloud wrapper */
+.login-guide-cloud-wrap {
+  position: fixed;
+  pointer-events: auto;
+  animation: login-guide-float 3.6s ease-in-out infinite;
+}
+
+.login-guide-cloud-btn {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.login-guide-cloud-btn:hover {
+  transform: scale(1.035);
+}
+
+.login-guide-cloud-btn:active {
+  transform: scale(0.985);
+}
+
+.login-guide-cloud-btn:focus-visible {
+  outline: 2px solid #9ec9f2;
+  outline-offset: 4px;
+  border-radius: 36px;
+}
+
+.login-guide-layer[data-night='true'] .login-guide-cloud-btn:focus-visible {
+  outline-color: #d7b9f8;
+}
+
+.login-guide-cloud-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 12px 24px rgba(110, 92, 134, 0.16));
+}
+
+.login-guide-layer[data-night='true'] .login-guide-cloud-svg {
+  filter:
+    drop-shadow(0 14px 28px rgba(10, 8, 22, 0.52))
+    drop-shadow(0 0 18px rgba(173, 145, 232, 0.24));
+}
+
+.login-guide-sparkles {
+  transform-origin: center;
+  animation: login-guide-twinkle 2.8s ease-in-out infinite;
+}
+
+/* Text centered inside the lower-middle cloud puffs above the kawaii smile */
+.login-guide-copy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20% 11% 14%;
+  text-align: center;
+  pointer-events: none;
+}
+
+.login-guide-copy strong {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.25;
+  color: #5b4564;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.login-guide-layer[data-night='true'] .login-guide-copy strong {
+  color: #fff5df;
+  text-shadow: 0 1px 10px rgba(255, 226, 152, 0.34);
+}
+
+/* Subtle close button tucked near the lower-right puff, away from sparkles and trail */
+.login-guide-close {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(158, 201, 242, 0.72);
+  border-radius: 50%;
+  background: rgba(255, 253, 249, 0.94);
+  color: #857091;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(90, 74, 112, 0.14);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+}
+
+.login-guide-close:hover {
+  background: #fff4f8;
+  color: #5b4564;
+  transform: scale(1.08);
+}
+
+.login-guide-layer[data-night='true'] .login-guide-close {
+  border-color: rgba(215, 185, 248, 0.55);
+  background: rgba(45, 39, 71, 0.94);
+  color: #d9cdf2;
+  box-shadow: 0 2px 10px rgba(8, 6, 20, 0.45);
+}
+
+.login-guide-layer[data-night='true'] .login-guide-close:hover {
+  background: rgba(74, 60, 114, 0.96);
+  color: #fff5df;
+}
+
+@media (max-width: 700px) {
+  .login-guide-target-ring {
+    border-radius: 13px;
+  }
+
+  .login-guide-copy strong {
+    font-size: 16px;
+  }
+
+  .login-guide-close {
+    right: 6px;
+    bottom: 4px;
+    width: 22px;
+    height: 22px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 380px) {
+  .login-guide-copy strong {
+    font-size: 15px;
+  }
+}
+
+@keyframes login-guide-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes login-guide-exit {
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+@keyframes login-guide-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes login-guide-plane-bob {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(4px, -1px);
+  }
+}
+
+@keyframes login-guide-dash {
+  to {
+    stroke-dashoffset: -125;
+  }
+}
+
+@keyframes login-guide-ring {
+  0%,
+  100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.045);
+  }
+}
+
+@keyframes login-guide-twinkle {
+  0%,
+  100% {
+    opacity: 0.78;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-guide-layer,
+  .login-guide-layer * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

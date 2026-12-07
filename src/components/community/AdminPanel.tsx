@@ -21,7 +21,6 @@ type StallOption = {
   source: 'verified' | 'unverified' | 'sample' | null;
 };
 const metrics = [
-  ['totalUsers', '注册用户'],
   ['publicComments', '公开评论'],
   ['userImages', '用户上传图片'],
   ['stallLikes', '窗口点赞'],
@@ -31,7 +30,11 @@ const metrics = [
   ['todayImages', '今日新增图片'],
 ] as const;
 type Rank = { id: string; name: string; count: number };
+type Presence = { onlineUsers: number; onlineSignedIn: number };
 type Overview = Record<(typeof metrics)[number][0], number> & {
+  totalUsers: number;
+  onlineUsers: number;
+  onlineSignedIn: number;
   byComments: Rank[];
   byLikes: Rank[];
   coverage: { total: number; photographed: number; verified: number };
@@ -43,10 +46,76 @@ type ModerationItem = Content & {
   stallName: string;
   stallAvailable: boolean;
   status: keyof typeof statuses;
+  authorAccount?: string | null;
+};
+type RegisteredUser = {
+  id: number;
+  registrationNumber: number;
+  username: string | null;
+  provider: string | null;
+  nickname: string;
+  role: 'member' | 'moderator' | 'admin';
+  avatarId: string | null;
+  avatarColor: number | null;
+  createdAt: string;
+  comments: number;
+  favorites: number;
+  receivedLikes: number;
+  lastActiveAt: string | null;
+};
+const activityLabels = {
+  register: '注册',
+  login: '登录',
+  logout: '退出登录',
+  comment: '发表评论',
+  reply: '发表回复',
+  edit_comment: '编辑评论',
+  delete_comment: '删除评论',
+  like_comment: '点赞评论',
+  unlike_comment: '取消点赞评论',
+  like_stall: '点赞窗口',
+  unlike_stall: '取消点赞窗口',
+  favorite_stall: '收藏窗口',
+  unfavorite_stall: '取消收藏窗口',
+  update_nickname: '修改昵称',
+  update_avatar: '更换头像',
+  reset_avatar: '恢复默认头像',
+} as const;
+type ActivityAction = keyof typeof activityLabels;
+type ActivityItem = {
+  id: number;
+  createdAt: string;
+  username: string | null;
+  provider: string | null;
+  nickname: string;
+  avatarId: string | null;
+  avatarColor: number | null;
+  role: 'member' | 'moderator' | 'admin';
+  action: ActivityAction;
+  stallId: string | null;
+  stallName: string | null;
+  stallAvailable: boolean;
+  targetId: string | null;
+  detail: { excerpt?: string; photos?: number; nickname?: string; provider?: string } | null;
+};
+const roleLabels: Record<RegisteredUser['role'], string> = {
+  admin: '管理员',
+  moderator: '协管员',
+  member: '普通用户',
 };
 const dateFormat = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
+  timeZone: 'Asia/Shanghai',
+});
+const exactDateFormat = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: false,
   timeZone: 'Asia/Shanghai',
 });
 
@@ -82,18 +151,35 @@ function ActivityTrend({ rows }: { rows: Overview['trend'] }) {
   );
 }
 
-function AdminOverview({ onIncomplete }: { onIncomplete: () => void }) {
+function AdminOverview({
+  presence,
+  onPresence,
+  onOpenUsers,
+  onIncomplete,
+}: {
+  presence: Presence | null;
+  onPresence: (next: Presence) => void;
+  onOpenUsers: () => void;
+  onIncomplete: () => void;
+}) {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const onPresenceRef = useRef(onPresence);
+  onPresenceRef.current = onPresence;
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError('');
     request<Overview>(`${api}/overview`, { signal: controller.signal })
       .then((next) => {
-        if (!controller.signal.aborted) setOverview(next);
+        if (controller.signal.aborted) return;
+        setOverview(next);
+        onPresenceRef.current({
+          onlineUsers: next.onlineUsers ?? 0,
+          onlineSignedIn: next.onlineSignedIn ?? 0,
+        });
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(cause.message);
@@ -104,10 +190,13 @@ function AdminOverview({ onIncomplete }: { onIncomplete: () => void }) {
     return () => controller.abort();
   }, [refresh]);
 
+  const onlineUsers = presence?.onlineUsers ?? overview?.onlineUsers ?? 0;
+  const onlineSignedIn = presence?.onlineSignedIn ?? overview?.onlineSignedIn ?? 0;
+
   return (
     <section aria-label="运营数据概览">
       <div className="xhs-admin-toolbar">
-        <span>今日按北京时间统计</span>
+        <span>今日按北京时间统计 · 当前网站人数每 15 秒刷新</span>
         <button type="button" disabled={loading} onClick={() => setRefresh((n) => n + 1)}>
           <UiIcon name="reset" size={16} /> {loading ? '刷新中…' : '刷新数据'}
         </button>
@@ -120,6 +209,28 @@ function AdminOverview({ onIncomplete }: { onIncomplete: () => void }) {
       {overview && (
         <>
           <dl className="xhs-admin-metrics">
+            <div className="xhs-metric-live">
+              <dt>
+                <span className="xhs-online-dot" aria-hidden="true" />
+                当前网站人数
+              </dt>
+              <dd>{onlineUsers.toLocaleString('zh-CN')}</dd>
+              <small>含 {onlineSignedIn.toLocaleString('zh-CN')} 名已登录</small>
+            </div>
+            <div className="xhs-metric-clickable">
+              <button
+                type="button"
+                className="xhs-metric-trigger"
+                onClick={onOpenUsers}
+                aria-label={`注册用户 ${overview.totalUsers} 人，点击查看注册用户明细`}
+              >
+                <dt>注册用户</dt>
+                <dd>{overview.totalUsers.toLocaleString('zh-CN')}</dd>
+                <small>
+                  查看明细 <UiIcon name="chevron-right" size={14} />
+                </small>
+              </button>
+            </div>
             {metrics.map(([key, label]) => (
               <div key={key}>
                 <dt>{label}</dt>
@@ -175,15 +286,401 @@ function AdminOverview({ onIncomplete }: { onIncomplete: () => void }) {
   );
 }
 
+function AdminUsers({
+  onBack,
+  onInspectActivity,
+}: {
+  onBack: () => void;
+  onInspectActivity: (username: string) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [rows, setRows] = useState<RegisteredUser[]>([]);
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (search) params.set('q', search);
+    if (cursor) params.set('before', cursor);
+    setLoading(true);
+    setError('');
+    request<Page<RegisteredUser>>(`${api}/users?${params}`, { signal: controller.signal })
+      .then(({ items, next: more }) => {
+        if (controller.signal.aborted) return;
+        setRows((current) => (cursor ? [...current, ...items] : items));
+        setNext(more);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [search, cursor, refresh]);
+
+  return (
+    <section aria-label="注册用户明细">
+      <div className="xhs-admin-toolbar xhs-subview-bar">
+        <div className="xhs-subview-title">
+          <button type="button" onClick={onBack}>
+            <UiIcon name="arrow-left" size={16} /> 返回运营概览
+          </button>
+          <h3>注册用户明细</h3>
+        </div>
+        <button type="button" disabled={loading} onClick={() => { setCursor(null); setRefresh((n) => n + 1); }}>
+          <UiIcon name="reset" size={16} /> 刷新
+        </button>
+      </div>
+      <form
+        className="xhs-admin-filters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSearch(query.trim());
+          setCursor(null);
+          setRefresh((n) => n + 1);
+        }}
+      >
+        <input
+          type="search"
+          aria-label="搜索注册用户"
+          placeholder="搜索学号 / 用户名、昵称或编号"
+          maxLength={200}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button type="submit" disabled={loading}>
+          <UiIcon name="search" size={16} /> 检索
+        </button>
+        {search && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              setSearch('');
+              setCursor(null);
+            }}
+          >
+            清空
+          </button>
+        )}
+      </form>
+      {error && (
+        <p className="community-error" role="alert">
+          {error}
+        </p>
+      )}
+      {loading && !rows.length && <p role="status">加载注册用户中…</p>}
+      {!loading && !error && !rows.length && <p>没有符合条件的注册用户。</p>}
+      {rows.length > 0 && (
+        <div className="xhs-admin-table-wrap">
+          <table className="xhs-admin-table">
+            <thead>
+              <tr>
+                <th>编号</th>
+                <th>用户昵称</th>
+                <th>用户名 / 学号</th>
+                <th>注册时间</th>
+                <th>互动统计</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((user) => (
+                <tr key={user.registrationNumber}>
+                  <td data-label="编号" className="xhs-table-mono">
+                    #{user.registrationNumber}
+                  </td>
+                  <td data-label="用户昵称">
+                    <div className="xhs-table-user">
+                      <UserAvatar size={28} avatarId={user.avatarId} avatarColor={user.avatarColor} />
+                      <span>
+                        <strong>{user.nickname}</strong>
+                        <span className="xhs-role-badge" data-role={user.role}>
+                          {roleLabels[user.role]}
+                        </span>
+                      </span>
+                    </div>
+                  </td>
+                  <td data-label="用户名 / 学号">
+                    <div className="xhs-table-account">
+                      <bdi className="xhs-table-mono">{user.username || '—'}</bdi>
+                      {user.provider && (
+                        <small>{user.provider === 'nju-cas' ? '南大统一认证' : '本地测试'}</small>
+                      )}
+                    </div>
+                  </td>
+                  <td data-label="注册时间" className="xhs-table-time">
+                    <time dateTime={user.createdAt}>{exactDateFormat.format(new Date(user.createdAt))}</time>
+                    {user.lastActiveAt && (
+                      <small>
+                        最近活跃 {dateFormat.format(new Date(user.lastActiveAt))}
+                      </small>
+                    )}
+                  </td>
+                  <td data-label="互动统计" className="xhs-table-stats">
+                    <span>评论 {user.comments}</span>
+                    <span>收藏 {user.favorites}</span>
+                    <span>获赞 {user.receivedLikes}</span>
+                  </td>
+                  <td data-label="操作">
+                    {user.username ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspectActivity(user.username!)}
+                      >
+                        行为明细
+                      </button>
+                    ) : (
+                      <span>—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {next && (
+        <button
+          className="xhs-admin-more"
+          type="button"
+          disabled={loading}
+          onClick={() => (cursor === next ? setRefresh((n) => n + 1) : setCursor(next))}
+        >
+          {loading ? '加载中…' : '加载更多'}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function AdminActivities({
+  accountFilter,
+  onClearAccount,
+  onOpenComment,
+  onOpenStall,
+}: {
+  accountFilter: string | null;
+  onClearAccount: () => void;
+  onOpenComment: (stallId: string | null, commentId: string) => void;
+  onOpenStall: (stallId: string) => void;
+}) {
+  const [action, setAction] = useState('');
+  const [query, setQuery] = useState('');
+  const [search, setSearch] = useState('');
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [rows, setRows] = useState<ActivityItem[]>([]);
+  const [refresh, setRefresh] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setCursor(null);
+  }, [accountFilter]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (action) params.set('action', action);
+    if (search) params.set('q', search);
+    if (accountFilter) params.set('account', accountFilter);
+    if (cursor) params.set('before', cursor);
+    setLoading(true);
+    setError('');
+    request<Page<ActivityItem>>(`${api}/activities?${params}`, { signal: controller.signal })
+      .then(({ items, next: more }) => {
+        if (controller.signal.aborted) return;
+        setRows((current) => (cursor ? [...current, ...items] : items));
+        setNext(more);
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setError(cause.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [action, search, accountFilter, cursor, refresh]);
+
+  function describeDetail(item: ActivityItem): string {
+    const parts: string[] = [];
+    if (item.stallName) parts.push(item.stallName);
+    if (item.detail?.excerpt) parts.push(`「${item.detail.excerpt}」`);
+    if (item.detail?.photos && item.detail.photos > 0) parts.push(`附 ${item.detail.photos} 图`);
+    if (item.action === 'update_nickname' && item.detail?.nickname) {
+      parts.push(`改为「${item.detail.nickname}」`);
+    }
+    if ((item.action === 'register' || item.action === 'login' || item.action === 'logout') && item.detail?.provider) {
+      parts.push(item.detail.provider === 'nju-cas' ? '南大统一认证' : '本地测试账号');
+    }
+    return parts.join(' · ') || '—';
+  }
+
+  return (
+    <section aria-label="用户行为明细">
+      <form
+        className="xhs-admin-filters"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSearch(query.trim());
+          setCursor(null);
+          setRefresh((n) => n + 1);
+        }}
+      >
+        <select
+          aria-label="筛选行为类型"
+          value={action}
+          onChange={(e) => {
+            setAction(e.target.value);
+            setCursor(null);
+          }}
+        >
+          <option value="">全部行为</option>
+          {Object.entries(activityLabels).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <input
+          type="search"
+          aria-label="搜索用户行为"
+          placeholder="搜索用户名 / 学号、昵称、窗口或内容"
+          maxLength={200}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <button type="submit" disabled={loading}>
+          <UiIcon name="search" size={16} /> 检索
+        </button>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => {
+            setCursor(null);
+            setRefresh((n) => n + 1);
+          }}
+        >
+          <UiIcon name="reset" size={16} /> 刷新
+        </button>
+      </form>
+      {accountFilter && (
+        <div className="xhs-focus-banner">
+          <span>
+            正在查看用户 <strong className="xhs-table-mono">{accountFilter}</strong> 的操作明细
+          </span>
+          <button type="button" onClick={onClearAccount}>
+            查看全部用户
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="community-error" role="alert">
+          {error}
+        </p>
+      )}
+      {loading && !rows.length && <p role="status">加载用户行为明细中…</p>}
+      {!loading && !error && !rows.length && <p>没有符合条件的行为记录。</p>}
+      {rows.length > 0 && (
+        <div className="xhs-admin-table-wrap">
+          <table className="xhs-admin-table">
+            <thead>
+              <tr>
+                <th>时间</th>
+                <th>用户名 / 学号</th>
+                <th>昵称</th>
+                <th>行为</th>
+                <th>详情</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((item) => {
+                const canInspectComment =
+                  ['comment', 'reply', 'edit_comment', 'like_comment'].includes(item.action) &&
+                  !!item.targetId;
+                return (
+                  <tr key={item.id}>
+                    <td data-label="时间" className="xhs-table-time">
+                      <time dateTime={item.createdAt}>
+                        {exactDateFormat.format(new Date(item.createdAt))}
+                      </time>
+                    </td>
+                    <td data-label="用户名 / 学号" className="xhs-table-mono">
+                      <bdi>{item.username || '—'}</bdi>
+                    </td>
+                    <td data-label="昵称">
+                      <div className="xhs-table-user">
+                        <UserAvatar size={26} avatarId={item.avatarId} avatarColor={item.avatarColor} />
+                        <strong>{item.nickname || '食光用户'}</strong>
+                      </div>
+                    </td>
+                    <td data-label="行为">
+                      <span className="xhs-action-pill" data-action={item.action}>
+                        {activityLabels[item.action] ?? item.action}
+                      </span>
+                    </td>
+                    <td data-label="详情" className="xhs-table-detail">
+                      <span>{describeDetail(item)}</span>
+                      {canInspectComment && (
+                        <button
+                          type="button"
+                          className="xhs-table-link"
+                          onClick={() => onOpenComment(item.stallId, item.targetId!)}
+                        >
+                          查看评论
+                        </button>
+                      )}
+                      {!canInspectComment && item.stallId && item.stallAvailable && (
+                        <button
+                          type="button"
+                          className="xhs-table-link"
+                          onClick={() => onOpenStall(item.stallId!)}
+                        >
+                          查看窗口
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {next && (
+        <button
+          className="xhs-admin-more"
+          type="button"
+          disabled={loading}
+          onClick={() => (cursor === next ? setRefresh((n) => n + 1) : setCursor(next))}
+        >
+          {loading ? '加载中…' : '加载更多'}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function AdminComments({
   stalls,
   writes,
+  focusCommentId,
+  onClearFocus,
   onBusy,
   onChanged,
   onOpenStall,
 }: {
   stalls: StallOption[];
   writes: boolean;
+  focusCommentId: string | null;
+  onClearFocus: () => void;
   onBusy: (busy: boolean) => void;
   onChanged: () => void;
   onOpenStall: (id: string, commentId?: string) => void;
@@ -203,11 +700,31 @@ function AdminComments({
   const [notice, setNotice] = useState('');
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setError('');
+    if (focusCommentId) {
+      request<ModerationItem>(`${api}/comments/${encodeURIComponent(focusCommentId)}`, {
+        signal: controller.signal,
+      })
+        .then((item) => {
+          if (controller.signal.aborted) return;
+          setRows([item]);
+          setNext(null);
+        })
+        .catch((cause) => {
+          if (!controller.signal.aborted) {
+            setRows([]);
+            setError(cause.message);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+      return () => controller.abort();
+    }
     const params = new URLSearchParams(search);
     if (cursor) params.set('before', cursor);
     if (photoOnly) params.set('hasPhotos', '1');
-    setLoading(true);
-    setError('');
     request<Page<ModerationItem>>(`${api}/comments?${params}`, { signal: controller.signal })
       .then(({ items, next: more }) => {
         if (controller.signal.aborted) return;
@@ -221,9 +738,10 @@ function AdminComments({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [search, cursor, refresh, photoOnly]);
+  }, [focusCommentId, search, cursor, refresh, photoOnly]);
 
   function searchComments() {
+    if (focusCommentId) onClearFocus();
     const params = new URLSearchParams();
     if (windowFilter) params.set('stallId', windowFilter);
     if (query.trim()) params.set('q', query.trim());
@@ -236,6 +754,9 @@ function AdminComments({
 
   function moderated(message: string) {
     setNotice(message);
+    if (focusCommentId && message.includes('删除')) {
+      onClearFocus();
+    }
     setCursor(null);
     setRefresh((n) => n + 1);
     onChanged();
@@ -265,7 +786,7 @@ function AdminComments({
         <input
           type="search"
           aria-label="评论关键词"
-          placeholder="搜索评论正文"
+          placeholder="搜索评论正文、昵称或学号"
           maxLength={200}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -298,6 +819,14 @@ function AdminComments({
           <UiIcon name="image" size={16} /> 仅看带图
         </button>
       </form>
+      {focusCommentId && (
+        <div className="xhs-focus-banner">
+          <span>已定位到目标评论，可直接执行下架或永久删除。</span>
+          <button type="button" onClick={onClearFocus}>
+            查看全部评论
+          </button>
+        </div>
+      )}
       {notice && <p role="status">{notice}</p>}
       {error && (
         <p className="community-error" role="alert">
@@ -313,11 +842,19 @@ function AdminComments({
             alt: '评论配图',
           }));
           return (
-            <article className="xhs-admin-card" key={item.id}>
+            <article
+              className={`xhs-admin-card${focusCommentId === item.id ? ' is-focused' : ''}`}
+              key={item.id}
+            >
               <header>
                 <UserAvatar size={34} avatarId={item.avatarId} avatarColor={item.avatarColor} />
                 <div>
-                  <strong>{item.nickname || '食光用户'}</strong>
+                  <div className="xhs-admin-comment-author">
+                    <strong>{item.nickname || '食光用户'}</strong>
+                    {item.authorAccount && (
+                      <span className="xhs-student-id">学号 {item.authorAccount}</span>
+                    )}
+                  </div>
                   <small>
                     {item.stallName} ·{' '}
                     {item.createdAt && dateFormat.format(new Date(item.createdAt))}
@@ -386,7 +923,13 @@ function AdminComments({
   );
 }
 
-const tabs = { overview: '运营概览', windows: '窗口编辑', comments: '评论管理' };
+const tabs = {
+  overview: '运营概览',
+  windows: '窗口编辑',
+  comments: '评论管理',
+  activity: '用户行为',
+} as const;
+export type AdminTab = keyof typeof tabs;
 const coverageLabels = {
   all: '全部资料状态',
   incomplete: '缺图或待核实',
@@ -484,7 +1027,9 @@ function RecentOperations({ onClose }: { onClose: () => void }) {
 }
 
 export function AdminPanel({
+  initialTab,
   initialStallId,
+  initialCommentId = null,
   draftScope,
   writes,
   onClose,
@@ -492,7 +1037,9 @@ export function AdminPanel({
   onContentChange,
   onOpenStall,
 }: {
+  initialTab?: AdminTab;
   initialStallId: string | null;
+  initialCommentId?: string | null;
   draftScope: string;
   writes: boolean;
   onClose: () => void;
@@ -501,7 +1048,13 @@ export function AdminPanel({
   onOpenStall: (id: string, commentId?: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [tab, setTab] = useState<keyof typeof tabs>(initialStallId ? 'windows' : 'overview');
+  const [tab, setTab] = useState<AdminTab>(
+    initialTab ?? (initialCommentId ? 'comments' : initialStallId ? 'windows' : 'overview'),
+  );
+  const [showUsers, setShowUsers] = useState(false);
+  const [activityAccount, setActivityAccount] = useState<string | null>(null);
+  const [focusCommentId, setFocusCommentId] = useState<string | null>(initialCommentId);
+  const [presence, setPresence] = useState<Presence | null>(null);
   const [stalls, setStalls] = useState<StallOption[]>([]);
   const [stallsError, setStallsError] = useState('');
   const [stallsLoading, setStallsLoading] = useState(true);
@@ -519,6 +1072,28 @@ export function AdminPanel({
     const element = dialog.current;
     element?.showModal();
     return () => element?.close();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let currentController: AbortController | null = null;
+    const pollPresence = () => {
+      currentController?.abort();
+      const controller = new AbortController();
+      currentController = controller;
+      request<Presence>(`${api}/presence`, { signal: controller.signal })
+        .then((next) => {
+          if (active && !controller.signal.aborted) setPresence(next);
+        })
+        .catch(() => {});
+    };
+    pollPresence();
+    const timer = window.setInterval(pollPresence, 15_000);
+    return () => {
+      active = false;
+      currentController?.abort();
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {
@@ -542,7 +1117,7 @@ export function AdminPanel({
   }
 
   useEffect(() => {
-    if (tab === 'overview') return;
+    if (tab !== 'windows' && tab !== 'comments') return;
     const controller = new AbortController();
     setStallsLoading(true);
     setStallsError('');
@@ -596,7 +1171,15 @@ export function AdminPanel({
       }}
     >
       <header className="xhs-admin-heading">
-        <h2 id="admin-title">管理后台</h2>
+        <div className="xhs-admin-title-group">
+          <h2 id="admin-title">管理后台</h2>
+          {presence && (
+            <span className="xhs-online-pill" title="当前在线访问人数（近 75 秒内活跃）">
+              <span className="xhs-online-dot" aria-hidden="true" />
+              当前在线 {presence.onlineUsers.toLocaleString('zh-CN')} 人
+            </span>
+          )}
+        </div>
         <div className="xhs-admin-header-actions">
           <button type="button" aria-expanded={auditOpen} onClick={() => setAuditOpen(!auditOpen)}>
             操作记录
@@ -620,14 +1203,20 @@ export function AdminPanel({
             key={key}
             disabled={busy}
             aria-pressed={tab === key}
-            onClick={() => key !== tab && leaveEditor(() => setTab(key as keyof typeof tabs))}
+            onClick={() =>
+              leaveEditor(() => {
+                setTab(key as AdminTab);
+                if (key === 'overview') setShowUsers(false);
+                if (key !== 'comments') setFocusCommentId(null);
+              })
+            }
           >
             {label}
           </button>
         ))}
       </nav>
       <div className="xhs-admin-scroll">
-        {tab !== 'overview' && stallsError && (
+        {(tab === 'windows' || tab === 'comments') && stallsError && (
           <p className="community-error" role="alert">
             {stallsError}{' '}
             <button type="button" onClick={() => setRetry((n) => n + 1)}>
@@ -636,20 +1225,49 @@ export function AdminPanel({
           </p>
         )}
         {tab === 'overview' ? (
-          <AdminOverview
-            onIncomplete={() => {
-              setId(null);
-              setVenue('');
-              setFloor('');
-              setQuery('');
-              setCoverage('incomplete');
-              setTab('windows');
+          showUsers ? (
+            <AdminUsers
+              onBack={() => setShowUsers(false)}
+              onInspectActivity={(username) => {
+                setShowUsers(false);
+                setActivityAccount(username);
+                setTab('activity');
+              }}
+            />
+          ) : (
+            <AdminOverview
+              presence={presence}
+              onPresence={setPresence}
+              onOpenUsers={() => setShowUsers(true)}
+              onIncomplete={() => {
+                setId(null);
+                setVenue('');
+                setFloor('');
+                setQuery('');
+                setCoverage('incomplete');
+                setTab('windows');
+              }}
+            />
+          )
+        ) : tab === 'activity' ? (
+          <AdminActivities
+            accountFilter={activityAccount}
+            onClearAccount={() => setActivityAccount(null)}
+            onOpenComment={(_stallId, commentId) => {
+              setFocusCommentId(commentId);
+              setTab('comments');
+            }}
+            onOpenStall={(stall) => {
+              onClose();
+              onOpenStall(stall);
             }}
           />
         ) : tab === 'comments' ? (
           <AdminComments
             stalls={stalls}
             writes={writes}
+            focusCommentId={focusCommentId}
+            onClearFocus={() => setFocusCommentId(null)}
             onBusy={setBusy}
             onChanged={onContentChange}
             onOpenStall={(stall, comment) => {

@@ -41,6 +41,7 @@ export type MessageItem = {
 export type Content = {
   id: string;
   nickname?: string | null;
+  authorAccount?: string | null;
   avatarId?: string | null;
   avatarColor?: number | null;
   body?: string;
@@ -154,6 +155,24 @@ export function adminCommentImageUrl(id: string) {
 
 export function avatarUrl(id: string) {
   return `${apiBase()}/api/community/avatars/${encodeURIComponent(id)}/file`;
+}
+
+export function sendPresence(clientId: string, leaving = false) {
+  const base = apiBase();
+  if (!base) return;
+  const endpoint = `${base}/api/community/presence`;
+  const payload = JSON.stringify(leaving ? { clientId, leaving: true } : { clientId });
+  if (leaving && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    navigator.sendBeacon(endpoint, new Blob([payload], { type: 'application/json' }));
+    return;
+  }
+  void fetch(endpoint, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: payload,
+    keepalive: leaving,
+  }).catch(() => {});
 }
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {

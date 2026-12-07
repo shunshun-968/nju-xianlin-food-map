@@ -8,6 +8,7 @@ import { CompassRose } from './components/CompassRose';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { DraggableDetailPanel } from './components/DraggableDetailPanel';
 import { AboutLetter } from './components/AboutLetter';
+import { LoginGuide } from './components/LoginGuide';
 import { LoadingProgress } from './components/LoadingProgress';
 import { southGateCartStall } from './data/south-gate-cart';
 import { yifuKioskOfferings, yifuKioskServiceNote, yifuKioskStall } from './data/yifu-kiosk';
@@ -29,8 +30,25 @@ import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { prepareCommentDraft } from './components/community/photo-draft';
 import { StallCommunity } from './components/community/StallCommunity';
 import { WindowProfile } from './components/community/WindowProfile';
-import { communityAvailable } from './services/community';
+import type { AdminTab } from './components/community/AdminPanel';
+import { communityAvailable, sendPresence } from './services/community';
 import './community.css';
+
+function readVisitorId(): string {
+  const key = 'foodmap:visitor-id';
+  try {
+    const existing = localStorage.getItem(key);
+    if (existing && /^[\w-]{8,64}$/.test(existing)) return existing;
+    const created =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem(key, created);
+    return created;
+  } catch {
+    return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+}
 
 // 校园地图是二维页面；进入建筑时才下载 Three.js 和三维场景。
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
@@ -50,12 +68,38 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
   const [contentEpoch, setContentEpoch] = useState(0);
   const [catalogEpoch, setCatalogEpoch] = useState(0);
-  const [adminView, setAdminView] = useState<{ stallId: string | null } | null>(null);
+  const [adminView, setAdminView] = useState<{
+    tab?: AdminTab;
+    stallId: string | null;
+    commentId?: string | null;
+    nonce?: number;
+  } | null>(null);
   const [focusComment, setFocusComment] = useState<{ id: string; nonce: number; single?: boolean } | null>(null);
   const [activeDetailTab, setActiveDetailTab] = useState<'profile' | 'community'>('profile');
   useEffect(() => {
     if (account.user?.role !== 'admin') setAdminView(null);
   }, [account.user?.role]);
+  const visitorId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!communityAvailable()) return;
+    const id = visitorId.current ?? (visitorId.current = readVisitorId());
+    const beat = () => {
+      if (document.visibilityState !== 'hidden') sendPresence(id);
+    };
+    beat();
+    const timer = window.setInterval(beat, 25_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') beat();
+    };
+    const onLeave = () => sendPresence(id, true);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onLeave);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onLeave);
+    };
+  }, [account.user?.draftScope]);
   const detailScroll = useRef<HTMLDivElement>(null);
   const communitySection = useRef<HTMLDivElement>(null);
   const refreshCatalog = () => setCatalogEpoch((n) => n + 1);
@@ -448,8 +492,10 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
       {adminView && account.user?.role === 'admin' && (
         <Suspense fallback={<aside className="account-session-notice" role="status">加载管理后台…</aside>}>
           <AdminPanel
-            key={account.user.draftScope}
+            key={`${account.user.draftScope}:${adminView.nonce ?? 0}`}
+            initialTab={adminView.tab}
             initialStallId={adminView.stallId}
+            initialCommentId={adminView.commentId ?? null}
             draftScope={account.user.draftScope}
             writes={account.writes}
             onClose={() => setAdminView(null)}
@@ -951,6 +997,14 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     contentEpoch={contentEpoch}
                     focusComment={focusComment}
                     onFocusConsumed={() => setFocusComment(null)}
+                    onAdminManageComment={(targetStallId, targetCommentId) =>
+                      setAdminView({
+                        tab: 'comments',
+                        stallId: targetStallId,
+                        commentId: targetCommentId,
+                        nonce: Date.now(),
+                      })
+                    }
                   />
                 </div>
               )}
@@ -967,6 +1021,21 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           night={interfaceTheme === 'night'}
         />
       )}
+      <LoginGuide
+        active={
+          view.level === 'campus' &&
+          !!data &&
+          headerOpen &&
+          !sessionLoading &&
+          !account.user &&
+          !accountView &&
+          !showInfo &&
+          !stallId &&
+          !adminView
+        }
+        night={interfaceTheme === 'night'}
+        onOpenLogin={() => setAccountView('login')}
+      />
       <ImageLightboxHost />
     </div>
   );

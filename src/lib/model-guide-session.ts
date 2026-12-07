@@ -1,22 +1,42 @@
 export type ModelGuideKind = 'mouse' | 'touch';
+export type GuideKind = ModelGuideKind | 'login';
 
-// sessionStorage survives refresh/navigation in this tab, but not a fresh tab session.
+// localStorage persists per device + browser so each guide only appears on the first visit.
 // Memory is a fallback for browsers that disable storage.
-const dismissed = new Set<ModelGuideKind>();
-const key = (kind: ModelGuideKind) => `foodmap:model-guide:v1:${kind}`;
-export function hasSeenModelGuide(kind: ModelGuideKind) {
+const dismissed = new Set<GuideKind>();
+const key = (kind: GuideKind) =>
+  kind === 'login' ? 'foodmap:login-guide:v1' : `foodmap:model-guide:v1:${kind}`;
+
+export function hasSeenGuide(kind: GuideKind) {
   if (dismissed.has(kind)) return true;
   try {
-    return sessionStorage.getItem(key(kind)) === 'seen';
+    return localStorage.getItem(key(kind)) === 'seen';
   } catch {
     return false;
   }
 }
-export function dismissModelGuide(kind: ModelGuideKind) {
+
+export function dismissGuide(kind: GuideKind) {
   dismissed.add(kind);
   try {
-    sessionStorage.setItem(key(kind), 'seen');
+    localStorage.setItem(key(kind), 'seen');
   } catch {
     // The current page still remembers dismissal when storage is unavailable.
   }
+}
+
+export function hasSeenModelGuide(kind: ModelGuideKind) {
+  return hasSeenGuide(kind);
+}
+
+export function dismissModelGuide(kind: ModelGuideKind) {
+  dismissGuide(kind);
+}
+
+export function hasSeenLoginGuide() {
+  return hasSeenGuide('login');
+}
+
+export function dismissLoginGuide() {
+  dismissGuide('login');
 }

@@ -171,6 +171,7 @@ function ThreadCommentRow({
   onStartReply,
   onCancelReply,
   onSubmitReply,
+  onAdminDelete,
   actions,
 }: {
   item: Content;
@@ -182,6 +183,7 @@ function ThreadCommentRow({
   onStartReply?: (target: Content) => void;
   onCancelReply: () => void;
   onSubmitReply?: (parentId: string, body: string) => Promise<void>;
+  onAdminDelete?: (item: Content) => void;
   actions?: (item: Content) => ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -202,6 +204,11 @@ function ThreadCommentRow({
       <div className="xhs-comment-main">
         <div className="xhs-comment-head">
           <span className="xhs-comment-author">{item.nickname || '食光用户'}</span>
+          {item.authorAccount && (
+            <span className="xhs-student-id" title="学号 / 账号">
+              学号 {item.authorAccount}
+            </span>
+          )}
           {item.own && <span className="xhs-self-tag">我</span>}
           {item.status && item.status !== 'approved' && (
             <span className="community-badge">未公开</span>
@@ -279,6 +286,16 @@ function ThreadCommentRow({
                 <span>{!isReply && (item.replyCount ?? 0) > 0 ? item.replyCount : '回复'}</span>
               </button>
             )}
+            {onAdminDelete && (
+              <button
+                type="button"
+                className="xhs-icon-btn xhs-admin-jump-delete"
+                aria-label="前往评论管理删除此评论"
+                onClick={() => onAdminDelete(item)}
+              >
+                <span>删除</span>
+              </button>
+            )}
           </div>
         </div>
         {menuOpen && actionNode && <div className="xhs-comment-menu">{actionNode}</div>}
@@ -305,6 +322,7 @@ function ThreadItem({
   onStartReply,
   onCancelReply,
   onSubmitReply,
+  onAdminDelete,
   actions,
 }: {
   item: Content;
@@ -316,6 +334,7 @@ function ThreadItem({
   onStartReply?: (target: Content) => void;
   onCancelReply: () => void;
   onSubmitReply?: (parentId: string, body: string) => Promise<void>;
+  onAdminDelete?: (item: Content) => void;
   actions?: (item: Content) => ReactNode;
 }) {
   const replies = item.replies ?? [];
@@ -339,6 +358,7 @@ function ThreadItem({
         onStartReply={onStartReply}
         onCancelReply={onCancelReply}
         onSubmitReply={onSubmitReply}
+        onAdminDelete={onAdminDelete}
         actions={actions}
       />
       {replies.length > 0 && (
@@ -355,6 +375,7 @@ function ThreadItem({
               onStartReply={onStartReply}
               onCancelReply={onCancelReply}
               onSubmitReply={onSubmitReply}
+              onAdminDelete={onAdminDelete}
               actions={actions}
             />
           ))}
@@ -399,6 +420,7 @@ export function ContentList({
   onFocusConsumed,
   onEmptyAction,
   emptyActionLabel,
+  onAdminDelete,
   actions,
 }: {
   path: string;
@@ -417,6 +439,7 @@ export function ContentList({
   onFocusConsumed?: () => void;
   onEmptyAction?: () => void;
   emptyActionLabel?: string;
+  onAdminDelete?: (item: Content) => void;
   actions?: (item: Content) => ReactNode;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
@@ -549,6 +572,9 @@ export function ContentList({
                     <span className="xhs-note-author">
                       <UserAvatar avatarColor={item.avatarColor} avatarId={item.avatarId} size={18} />
                       <span>{item.nickname || '我'}</span>
+                      {item.authorAccount && (
+                        <span className="xhs-student-id">学号 {item.authorAccount}</span>
+                      )}
                     </span>
                     <span className={`xhs-note-likes${(item.likes ?? 0) > 0 ? ' has-likes' : ''}`}>
                       <UiIcon name="heart" size={13} />
@@ -690,6 +716,7 @@ export function ContentList({
               saveTextDraft(replyTargetKey, null);
             }}
             onSubmitReply={onSubmitReply}
+            onAdminDelete={onAdminDelete}
             actions={actions}
           />
         );

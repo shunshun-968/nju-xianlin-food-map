@@ -509,9 +509,57 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
   const moderated = list.items[0];
   assert.equal(moderated.id, modNested.id);
   assert.equal(moderated.nickname, accounts[1].nickname);
+  assert.equal(moderated.authorAccount, identities[1]);
   assert.equal(moderated.stallName, profile.name);
   assert.equal(moderated.likes, 1);
   assert.equal('campusAccount' in moderated || 'user_id' in moderated, false);
+  // Single comment admin lookup for direct jump from stall comments.
+  await rejectAdmin(403, call(`${adminPath}/comments/${modNested.id}`, other));
+  const singleMod = await (await status(200, call(`${adminPath}/comments/${modNested.id}`, admin))).json();
+  assert.equal(singleMod.id, modNested.id);
+  assert.equal(singleMod.authorAccount, identities[1]);
+  // Public comment feed exposes authorAccount ONLY to admins, never to anonymous or regular users.
+  const anonFeed = await feed('comments');
+  const memberFeed = await feed('comments', other);
+  const adminFeed = await feed('comments', admin);
+  const adminRoot = adminFeed.items.find((item) => item.id === modRoot.id);
+  const anonRoot = anonFeed.items.find((item) => item.id === modRoot.id);
+  const memberRoot = memberFeed.items.find((item) => item.id === modRoot.id);
+  assert.equal(adminRoot.authorAccount, identities[0]);
+  assert.equal(adminRoot.replies.find((reply) => reply.id === modNested.id)?.authorAccount, identities[1]);
+  assert.equal('authorAccount' in anonRoot, false);
+  assert.equal('authorAccount' in memberRoot, false);
+  assert.equal('authorAccount' in anonRoot.replies[0], false);
+  // Registered users list & search (admin-only).
+  await rejectAdmin(403, call(`${adminPath}/users`, other));
+  const usersRes = await (await status(200, call(`${adminPath}/users?${new URLSearchParams({ q: identities[0] })}`, admin))).json();
+  assert.equal(usersRes.items.length, 1);
+  assert.equal(usersRes.items[0].username, identities[0]);
+  assert.equal(usersRes.items[0].nickname, '窗口测试员');
+  assert.ok(usersRes.items[0].comments >= 1);
+  // User activity log (admin-only) tracks register, comment, reply, likes, nickname, etc.
+  await rejectAdmin(403, call(`${adminPath}/activities`, other));
+  const registerActs = await (await status(200, call(`${adminPath}/activities?${new URLSearchParams({ action: 'register', account: identities[0] })}`, admin))).json();
+  assert.equal(registerActs.items.length, 1);
+  assert.equal(registerActs.items[0].username, identities[0]);
+  assert.equal(registerActs.items[0].nickname, '窗口测试员');
+  assert.equal(registerActs.items[0].action, 'register');
+  const commentActs = await (await status(200, call(`${adminPath}/activities?${new URLSearchParams({ action: 'comment', account: identities[0] })}`, admin))).json();
+  assert.ok(commentActs.items.some((row) => row.targetId === modRoot.id && row.stallName === profile.name));
+  // Site presence heartbeat & online count.
+  await status(403, call(`${prefix}/presence`, null, { method: 'POST', json: { clientId: 'anon-client-01' }, headers: { Origin: 'https://wrong.example' } }));
+  await rejectAdmin(403, call(`${adminPath}/presence`, other));
+  await status(200, post(`${prefix}/presence`, null, { clientId: 'anon-client-01' }));
+  await status(200, post(`${prefix}/presence`, owner, { clientId: 'owner-client-01' }));
+  const onlineNow = await (await status(200, call(`${adminPath}/presence`, admin))).json();
+  assert.deepEqual(onlineNow, { onlineUsers: 2, onlineSignedIn: 1 });
+  assert.equal((await overview()).onlineUsers, 2);
+  // Same clientId upgrading from anonymous to signed-in deduplicates cleanly.
+  await status(200, post(`${prefix}/presence`, other, { clientId: 'anon-client-01' }));
+  assert.deepEqual(await (await status(200, call(`${adminPath}/presence`, admin))).json(), { onlineUsers: 2, onlineSignedIn: 2 });
+  await status(200, post(`${prefix}/presence`, other, { clientId: 'anon-client-01', leaving: true }));
+  assert.deepEqual(await (await status(200, call(`${adminPath}/presence`, admin))).json(), { onlineUsers: 1, onlineSignedIn: 1 });
+  await status(200, post(`${prefix}/presence`, owner, { clientId: 'owner-client-01', leaving: true }));
   assert.deepEqual((await moderationList({ q: '巡检测试', hasPhotos: '1' })).items.map(({ id }) => id), [modNested.id]);
   const page1 = await moderationList({ q: '分页' });
   const page2 = await moderationList({ q: '分页', before: page1.next });

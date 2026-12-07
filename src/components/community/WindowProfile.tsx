@@ -6,7 +6,7 @@ import type { Stall } from '../../domain';
 import type { InterfaceTheme } from '../../lib/use-interface-theme';
 import { NinanMealTabs } from '../NinanHutDetails';
 import { UiIcon } from '../UiIcon';
-import { windowPhotoPreviewUrl, windowPhotoUrl } from './window-photo-url';
+import { windowPhotoUrl } from './window-photo-url';
 
 import { openImageLightbox } from './ImageLightbox';
 type DisplayProfile = Pick<
@@ -41,6 +41,7 @@ export function WindowProfile({
   const [activeIndex, setActiveIndex] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
   const pressedPhoto = useRef<string | null>(null);
+  const [nearby, setNearby] = useState(false);
 
   const photos = useMemo(() => {
     const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys, {
@@ -62,6 +63,20 @@ export function WindowProfile({
   const total = photos.length;
   const cover = photos[0];
   const safeIndex = total ? Math.min(activeIndex, total - 1) : 0;
+  const hasPhotos = total > 0;
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof IntersectionObserver === 'undefined') {
+      setNearby(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), {
+      rootMargin: '100px 0px',
+    });
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [photoMode, hasPhotos]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -74,7 +89,8 @@ export function WindowProfile({
     setActiveIndex(next);
     const el = trackRef.current;
     if (el && el.clientWidth > 0) {
-      el.scrollTo({ left: next * el.clientWidth, behavior: 'smooth' });
+      const behavior = Math.abs(next - safeIndex) > 1 ? 'instant' : 'smooth';
+      el.scrollTo({ left: next * el.clientWidth, behavior });
     }
   }
 
@@ -111,43 +127,52 @@ export function WindowProfile({
         </div>
       )}
       {total > 0 && (
-        <div key={photoMode} className="window-carousel" role="region" aria-roledescription="carousel" aria-label={`${stall.name}${photoLabel}`}>
+        <div
+          key={photoMode}
+          className="window-carousel"
+          role="region"
+          aria-roledescription="carousel"
+          aria-label={`${stall.name}${photoLabel}`}
+        >
           <div
             ref={trackRef}
             className="window-carousel-track"
             onScroll={total > 1 ? handleScroll : undefined}
           >
-            {photos.map((src, idx) => (
-              <button
-                key={src}
-                type="button"
-                className="window-carousel-slide"
-                aria-label={`查看大图：${stall.name}${total > 1 ? ` 第 ${idx + 1} 张` : ''}`}
-                onPointerDown={() => {
-                  pressedPhoto.current = (allowPointerLightbox?.() ?? true) ? src : null;
-                }}
-                onPointerCancel={() => { pressedPhoto.current = null; }}
-                onClick={(event) => {
-                  const intentional = event.detail === 0 || pressedPhoto.current === src;
-                  pressedPhoto.current = null;
-                  if (intentional) openImageLightbox(lightboxItems, idx);
-                }}
-              >
-                <img
-                  loading={idx === 0 ? 'eager' : 'lazy'}
-                  src={windowPhotoPreviewUrl(src)}
-                  alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
-                  onError={(event) => {
-                    const image = event.currentTarget;
-                    if (image.getAttribute('src') !== src) {
-                      image.src = src;
-                      return;
-                    }
-                    setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]));
+            {photos.map((src, idx) => {
+              const adjacent = Math.abs(idx - safeIndex) <= 1;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  className="window-carousel-slide"
+                  aria-label={`查看大图：${stall.name}${total > 1 ? ` 第 ${idx + 1} 张` : ''}`}
+                  onPointerDown={() => {
+                    pressedPhoto.current = (allowPointerLightbox?.() ?? true) ? src : null;
                   }}
-                />
-              </button>
-            ))}
+                  onPointerCancel={() => {
+                    pressedPhoto.current = null;
+                  }}
+                  onClick={(event) => {
+                    const intentional = event.detail === 0 || pressedPhoto.current === src;
+                    pressedPhoto.current = null;
+                    if (intentional) openImageLightbox(lightboxItems, idx, event.currentTarget);
+                  }}
+                >
+                  {nearby && adjacent && (
+                    <img
+                      fetchPriority={idx === safeIndex ? 'high' : 'low'}
+                      decoding="async"
+                      src={src}
+                      alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
+                      onError={() => {
+                        setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]));
+                      }}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {total > 1 && (

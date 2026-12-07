@@ -236,13 +236,14 @@ function ThreadCommentRow({
                 type="button"
                 className="xhs-img-btn"
                 aria-label={`查看评论配图 ${index + 1}`}
-                onClick={() =>
+                onClick={(event) =>
                   openImageLightbox(
                     item.images!.map((p, i) => ({
                       src: imageUrl(p.id),
                       alt: `评论配图 ${i + 1}`,
                     })),
                     index,
+                    event.currentTarget,
                   )
                 }
               >
@@ -602,7 +603,7 @@ export function ContentList({
               type="button"
               className="xhs-photo-link xhs-img-btn"
               aria-label="查看大图"
-              onClick={() => openImageLightbox(gallery, idx)}
+              onClick={(event) => openImageLightbox(gallery, idx, event.currentTarget)}
             >
               <img loading="lazy" src={imageUrl(item.id)} alt="窗口用户图片" />
             </button>

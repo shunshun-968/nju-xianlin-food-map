@@ -5,44 +5,6 @@ import { fileURLToPath } from 'node:url';
 const overlaps = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 16);
 
-/** Simplify open context roads only. Preserve endpoints and unsupported paths. */
-export function simplifyContextRoad(path, tolerance = 0.55) {
-  const point = /([ML])(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/gy;
-  const lines = [];
-  while (point.lastIndex < path.length) {
-    const token = point.exec(path);
-    if (!token || (token[1] === 'L' && !lines.length)) return path;
-    if (token[1] === 'M') lines.push([]);
-    lines.at(-1).push([Number(token[2]), Number(token[3])]);
-  }
-  return lines.map((points) => {
-    const keep = new Set([0, points.length - 1]);
-    const ranges = [[0, points.length - 1]];
-    while (ranges.length) {
-      const [first, last] = ranges.pop();
-      if (last - first < 2) continue;
-      const [x, y] = points[first], [endX, endY] = points[last];
-      const dx = endX - x, dy = endY - y;
-      const lengthSquared = dx * dx + dy * dy;
-      let furthest = -1, maxError = tolerance * tolerance;
-      for (let i = first + 1; i < last; i++) {
-        const px = points[i][0] - x, py = points[i][1] - y;
-        const t = lengthSquared ? Math.min(1, Math.max(0, (px * dx + py * dy) / lengthSquared)) : 0;
-        const error = (px - t * dx) ** 2 + (py - t * dy) ** 2;
-        if (error > maxError) {
-          furthest = i;
-          maxError = error;
-        }
-      }
-      if (furthest !== -1) {
-        keep.add(furthest);
-        ranges.push([first, furthest], [furthest, last]);
-      }
-    }
-    return points.map(([x, y], i) => keep.has(i) ? `${i ? 'L' : 'M'}${x} ${y}` : '').join('');
-  }).join('');
-}
-
 /** Each full geometry has one owner chunk. Bounds include every straddling feature. */
 export function partitionBasemap(map, cellSize = 1024) {
   const core = [],
@@ -84,7 +46,6 @@ export function partitionBasemap(map, cellSize = 1024) {
 const root = new URL('../../public/osm/', import.meta.url);
 
 export async function buildRuntime({
-  compactContext = process.env.FOODMAP_COMPACT_MAP === '1',
   output = new URL('runtime/', root),
 } = {}) {
   const map = JSON.parse(await readFile(new URL('campus-render.json', root), 'utf8'));
@@ -93,8 +54,7 @@ export async function buildRuntime({
   const partition = partitionBasemap(map);
   await mkdir(output, { recursive: true });
   async function asset(id, value, compactNumbers = false) {
-    // Numeric feature metadata retains six decimal places. Path preparation
-    // happens explicitly in chunk(), and venue coordinates stay intact.
+    // Keep the original painted paths and venue coordinates intact.
     const replacer = compactNumbers
       ? (_key, item) => (typeof item === 'number' ? Number(item.toFixed(6)) : item)
       : undefined;
@@ -103,21 +63,16 @@ export async function buildRuntime({
     await writeFile(new URL(file, output), bytes);
     return { id, file, bytes: bytes.length };
   }
-  async function chunk(value, compact = false) {
-    const features = compact
-      ? value.features.map((item) =>
-          item.kind === 'road' && !item.inCampus ? { ...item, path: simplifyContextRoad(item.path) } : item,
-        )
-      : value.features;
+  async function chunk(value) {
     return {
-      ...(await asset(value.id, { version: 1, features }, true)),
+      ...(await asset(value.id, { version: 1, features: value.features }, true)),
       bounds: value.bounds,
       featureCount: value.features.length,
     };
   }
   const core = await chunk(partition.core);
   const surrounding = [];
-  for (const value of partition.surrounding) surrounding.push(await chunk(value, compactContext));
+  for (const value of partition.surrounding) surrounding.push(await chunk(value));
   const texture = await asset('forest-texture', forest);
   const manifest = { version: 1, metadata, core, surrounding, forest: texture, cellSize: 1024 };
   const revision = hash(JSON.stringify(manifest));

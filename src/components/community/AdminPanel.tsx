@@ -335,7 +335,7 @@ function AdminComments({
                       type="button"
                       key={image.src}
                       aria-label={`查看配图 ${index + 1}`}
-                      onClick={() => openImageLightbox(images, index)}
+                      onClick={(event) => openImageLightbox(images, index, event.currentTarget)}
                     >
                       <img loading="lazy" src={image.src} alt={image.alt} />
                     </button>

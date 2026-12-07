@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   change,
   communityAvailable,
@@ -9,12 +9,13 @@ import {
   type AccountStats,
   type Favorite,
 } from '../../services/community';
-import { ContentList } from './ContentList';
-import { MessageList } from './MessageList';
-import { ContentActions } from './StallCommunity';
 import { readTextDraft, saveTextDraft } from './text-draft';
 import { UserAvatar } from './UserAvatar';
 import { UiIcon } from '../UiIcon';
+
+const ContentList = lazy(() => import('./ContentList').then((module) => ({ default: module.ContentList })));
+const MessageList = lazy(() => import('./MessageList').then((module) => ({ default: module.MessageList })));
+const ContentActions = lazy(() => import('./StallCommunity').then((module) => ({ default: module.ContentActions })));
 
 const api = '/api/community';
 const anonymous: Account = { user: null, loginAvailable: false, loginMode: null, writes: false, expiresAt: null };
@@ -181,13 +182,13 @@ function FavoriteList({
           </div>
           <div className="xhs-fav-footer">
             {row.available && (
-              <button type="button" className="xhs-fav-go" onClick={() => choose(row)}>
-                查看窗口
+              <button type="button" className="xhs-fav-go" aria-label="查看窗口" onClick={() => choose(row)}>
+                <span className="xhs-fav-action-label"><span>查看</span><span>窗口</span></span>
                 <UiIcon name="arrow-right" size={13} />
               </button>
             )}
-            <button type="button" className="xhs-text-btn" onClick={() => void remove(row.id)}>
-              取消收藏
+            <button type="button" className="xhs-text-btn" aria-label="取消收藏" onClick={() => void remove(row.id)}>
+              <span className="xhs-fav-action-label"><span>取消</span><span>收藏</span></span>
             </button>
           </div>
         </article>
@@ -599,6 +600,7 @@ export function AccountPanel({
               </div>
 
               <div className="xhs-profile-content">
+                <Suspense fallback={<p role="status">正在加载个人内容…</p>}>
                 {tab === 'favorites' ? (
                   <FavoriteList
                     epoch={favoriteEpoch}
@@ -641,6 +643,7 @@ export function AccountPanel({
                     )}
                   />
                 )}
+                </Suspense>
               </div>
             </div>
           ) : (

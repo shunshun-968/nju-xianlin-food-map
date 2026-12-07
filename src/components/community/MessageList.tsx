@@ -126,13 +126,14 @@ export function MessageList({
                       type="button"
                       className="xhs-msg-reply-photo-btn"
                       aria-label={`查看回复配图 ${index + 1}`}
-                      onClick={() =>
+                      onClick={(event) =>
                         openImageLightbox(
                           item.images!.map((p, i) => ({
                             src: imageUrl(p.id),
                             alt: `回复配图 ${i + 1}`,
                           })),
                           index,
+                          event.currentTarget,
                         )
                       }
                     >

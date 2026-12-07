@@ -11,12 +11,3 @@ export function windowPhotoUrl(key: string) {
     : import.meta.env.VITE_MEDIA_BASE_URL || staticMediaBase;
   return mediaUrl(key, base);
 }
-
-export function windowPhotoPreviewUrl(original: string) {
-  const api = import.meta.env.VITE_API_URL?.replace(/\/$/, '');
-  const prefix = `${api}/media/windows/`;
-  return import.meta.env.PROD && import.meta.env.VITE_DATA_SOURCE === 'api'
-    && api && original.startsWith(prefix)
-    ? `${prefix}preview/${original.slice(prefix.length)}`
-    : original;
-}

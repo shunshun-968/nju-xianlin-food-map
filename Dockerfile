@@ -12,7 +12,7 @@ ARG VITE_API_URL=/backend
 ARG VITE_MEDIA_BASE_URL=/media
 ENV VITE_BASE_PATH=$VITE_BASE_PATH VITE_DATA_SOURCE=$VITE_DATA_SOURCE VITE_API_URL=$VITE_API_URL VITE_MEDIA_BASE_URL=$VITE_MEDIA_BASE_URL
 RUN VITE_TENTH_BATCHES="$(node scripts/prepare-exterior-model.mjs public/models/prepared)" && \
-    FOODMAP_COMPACT_MAP=1 VITE_TENTH_BATCHES="$VITE_TENTH_BATCHES" npm run build && \
+    VITE_TENTH_BATCHES="$VITE_TENTH_BATCHES" npm run build && \
     node scripts/precompress.mjs dist
 
 FROM ${NODE_BASE} AS api
@@ -24,7 +24,6 @@ COPY src/data/window-photo-keys.json ./src/data/window-photo-keys.json
 COPY scripts ./scripts
 COPY database ./database
 COPY public/media/windows ./public/media/windows
-RUN node scripts/prepare-window-photos.mjs
 RUN mkdir -p /var/lib/foodmap/uploads && chown node:node /var/lib/foodmap/uploads
 USER node
 EXPOSE 8787

@@ -7,7 +7,6 @@ import { UiIcon } from './components/UiIcon';
 import { CompassRose } from './components/CompassRose';
 import { FloatingSidebar } from './components/FloatingSidebar';
 import { DraggableDetailPanel } from './components/DraggableDetailPanel';
-import { AboutLetter } from './components/AboutLetter';
 import { LoadingProgress } from './components/LoadingProgress';
 import { southGateCartStall } from './data/south-gate-cart';
 import { yifuKioskOfferings, yifuKioskServiceNote, yifuKioskStall } from './data/yifu-kiosk';
@@ -27,7 +26,6 @@ import { AccountPanel, useAccount, type AccountView } from './components/communi
 import { DetailSheetHandle } from './components/community/DetailSheetHandle';
 import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { prepareCommentDraft } from './components/community/photo-draft';
-import { StallCommunity } from './components/community/StallCommunity';
 import { WindowProfile } from './components/community/WindowProfile';
 import { communityAvailable } from './services/community';
 import './community.css';
@@ -35,6 +33,8 @@ import './community.css';
 // 校园地图是二维页面；进入建筑时才下载 Three.js 和三维场景。
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
 const AdminPanel = lazy(() => import('./components/community/AdminPanel').then((module) => ({ default: module.AdminPanel })));
+const AboutLetter = lazy(() => import('./components/AboutLetter').then((module) => ({ default: module.AboutLetter })));
+const StallCommunity = lazy(() => import('./components/community/StallCommunity').then((module) => ({ default: module.StallCommunity })));
 
 export default function App({ initialLoginError = '' }: { initialLoginError?: string }) {
   const [interfaceTheme, setInterfaceTheme] = useInterfaceTheme();
@@ -99,7 +99,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   const [showMapLabels, setShowMapLabels] = useState(true);
   const scene = useRef<SceneHandle>(null);
   const search = useRef<HTMLInputElement>(null);
-  const aboutDialog = useRef<HTMLElement>(null);
+  const [aboutDialog, setAboutDialog] = useState<HTMLElement | null>(null);
   const header = useRef<HTMLElement>(null);
   const mapArea = useRef<HTMLElement>(null);
   useModelOverlayLayout(mapArea);
@@ -200,6 +200,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
       if (event.key === 'Escape') {
         // One press dismisses only the topmost surface; held keys must not skip levels.
         if (event.repeat || event.isComposing || event.defaultPrevented) return;
+        if (event.target instanceof HTMLElement && event.target.closest('dialog[open]')) return;
         event.preventDefault();
         if (showInfo) setShowInfo(false);
         else if (detailDocked && writingComment) setWritingComment(false);
@@ -224,9 +225,9 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     return () => window.removeEventListener('keydown', keydown);
   }, [showInfo, stallId, view, navigate, detailDocked, detailExpanded, writingComment]);
   useEffect(() => {
-    if (!showInfo || !aboutDialog.current) return;
+    if (!aboutDialog) return;
     const previous = document.activeElement;
-    const dialog = aboutDialog.current;
+    const dialog = aboutDialog;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialog.tabIndex = -1;
@@ -258,7 +259,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         : document.querySelector<HTMLElement>('.header-nav .about');
       returnTarget?.focus({ preventScroll: true });
     };
-  }, [showInfo]);
+  }, [aboutDialog]);
   useEffect(() => {
     const controller = new AbortController();
     catalogRepository
@@ -773,7 +774,6 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 onHighlightVenue={highlightVenue}
                 onExplore={mobile ? undefined : exploreMap}
                 legacyMobile={mobile}
-                backgroundPaused={showInfo}
               />
             ) : (
               <Suspense fallback={<LoadingProgress kind="model" progress={0.06} className="loading model-loading" />}>
@@ -982,20 +982,22 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                   id="window-community-section"
                   ref={communitySection}
                 >
-                  <StallCommunity
-                    stallId={stall.id}
-                    account={account}
-                    mobile={detailDocked}
-                    writing={detailDocked && writingComment}
-                    composerHost={detailDocked ? composerHost : null}
-                    onWritingChange={setWritingComment}
-                    onLogin={() => setAccountView('login')}
-                    onFavorite={refreshFavorites}
-                    favoriteEpoch={favoriteEpoch}
-                    contentEpoch={contentEpoch}
-                    focusComment={focusComment}
-                    onFocusConsumed={() => setFocusComment(null)}
-                  />
+                  <Suspense fallback={<p className="community-empty" role="status">正在加载评论与图片…</p>}>
+                    <StallCommunity
+                      stallId={stall.id}
+                      account={account}
+                      mobile={detailDocked}
+                      writing={detailDocked && writingComment}
+                      composerHost={detailDocked ? composerHost : null}
+                      onWritingChange={setWritingComment}
+                      onLogin={() => setAccountView('login')}
+                      onFavorite={refreshFavorites}
+                      favoriteEpoch={favoriteEpoch}
+                      contentEpoch={contentEpoch}
+                      focusComment={focusComment}
+                      onFocusConsumed={() => setFocusComment(null)}
+                    />
+                  </Suspense>
                 </div>
               )}
               </div>
@@ -1008,11 +1010,13 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         </section>
       </main>
       {showInfo && (
-        <AboutLetter
-          dialogRef={aboutDialog}
-          onClose={() => setShowInfo(false)}
-          night={interfaceTheme === 'night'}
-        />
+        <Suspense fallback={null}>
+          <AboutLetter
+            dialogRef={setAboutDialog}
+            onClose={() => setShowInfo(false)}
+            night={interfaceTheme === 'night'}
+          />
+        </Suspense>
       )}
       <ImageLightboxHost />
     </div>

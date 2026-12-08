@@ -8,7 +8,29 @@ import {
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const stallId = /^[\w-]{1,100}$/;
+const clientIdPattern = /^[\w-]{8,64}$/;
 const messageKey = /^(?:(?:reply|moderation):[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|like:[a-f0-9]{32})$/i;
+const positiveInt = /^[1-9]\d{0,18}$/;
+const activityActions = new Set([
+  'register',
+  'login',
+  'logout',
+  'comment',
+  'reply',
+  'edit_comment',
+  'delete_comment',
+  'like_comment',
+  'unlike_comment',
+  'like_stall',
+  'unlike_stall',
+  'favorite_stall',
+  'unfavorite_stall',
+  'update_nickname',
+  'update_avatar',
+  'reset_avatar',
+]);
+const presenceTtlMs = 75_000;
+const presenceMaxEntries = 10_000;
 const pageSize = 20;
 const toggleTables = { likes: 'stall_likes', favorites: 'stall_favorites' };
 async function adminStalls(db) {
@@ -42,6 +64,16 @@ const publicCommentFields = `c.id,c.body,c.created_at AS "createdAt", ${commentI
   app.comment_like_count(c.id) AS likes,
   EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$2 AND cl.comment_id=c.id) AS liked,
   coalesce(c.user_id=$2,false) AS own`;
+const commentFieldsFor = (isAdmin) =>
+  isAdmin ? `${publicCommentFields}, app.admin_user_account(c.user_id) AS "authorAccount"` : publicCommentFields;
+async function logActivity(db, action, stall = null, targetId = null, detail = {}) {
+  await db.query('SELECT app.log_user_activity($1,$2,$3,$4::jsonb)', [
+    action,
+    stall,
+    targetId,
+    JSON.stringify(detail),
+  ]);
+}
 
 async function readUploadForm(req) {
   if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data')
@@ -87,13 +119,15 @@ function paging(url, idPattern = uuid) {
   try {
     if (!/^[\w-]{1,220}$/.test(cursor)) throw Error();
     const [date, id] = JSON.parse(Buffer.from(cursor, 'base64url'));
+    const rawId = typeof id === 'number' ? String(id) : id;
     if (
       !/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d/.test(date) ||
       !Number.isFinite(Date.parse(date)) ||
-      !idPattern.test(id)
+      typeof rawId !== 'string' ||
+      !idPattern.test(rawId)
     )
       throw Error();
-    return [date, id, pageSize + 1];
+    return [date, rawId, pageSize + 1];
   } catch {
     throw fail(400, 'INVALID_CURSOR');
   }
@@ -138,7 +172,44 @@ export function createCommunityHandler({
   logError = console.error,
 }) {
   const throttle = rateLimit();
+  const visitors = new Map();
   let uploading = 0;
+
+  function pruneVisitors(now) {
+    for (const [key, entry] of visitors) {
+      if (now - entry.lastSeen > presenceTtlMs) visitors.delete(key);
+    }
+  }
+  function touchVisitor(actor, clientId, leaving = false) {
+    const now = Date.now();
+    pruneVisitors(now);
+    const anonKey = `anon:${clientId}`;
+    if (leaving) {
+      visitors.delete(anonKey);
+      if (actor) {
+        const userKey = `user:${actor.id}`;
+        if (visitors.get(userKey)?.clientId === clientId) visitors.delete(userKey);
+      }
+      return;
+    }
+    if (actor) {
+      visitors.delete(anonKey);
+      const userKey = `user:${actor.id}`;
+      if (!visitors.has(userKey) && visitors.size >= presenceMaxEntries) return;
+      visitors.set(userKey, { lastSeen: now, signedIn: true, clientId });
+    } else {
+      if (!visitors.has(anonKey) && visitors.size >= presenceMaxEntries) return;
+      visitors.set(anonKey, { lastSeen: now, signedIn: false, clientId });
+    }
+  }
+  function presenceStats() {
+    pruneVisitors(Date.now());
+    let onlineSignedIn = 0;
+    for (const entry of visitors.values()) {
+      if (entry.signedIn) onlineSignedIn++;
+    }
+    return { onlineUsers: visitors.size, onlineSignedIn };
+  }
   async function removeFiles(keys) {
     for (const key of keys)
       await storage
@@ -224,6 +295,10 @@ export function createCommunityHandler({
               file.height,
             ],
           );
+        await logActivity(db, parentId ? 'reply' : 'comment', stall, comment.id, {
+          excerpt: body.slice(0, 120),
+          photos: files.length,
+        });
         return comment;
       });
     } catch (error) {
@@ -310,6 +385,15 @@ export function createCommunityHandler({
       const actor = await auth.actor(req);
       const admin = actor?.role === 'admin';
       const write = !['GET', 'HEAD'].includes(method);
+      const json = (data, status = 200) => sendJson(res, status, data);
+      if (collection === 'presence' && key === undefined && method === 'POST') {
+        auth.checkOrigin(req);
+        const input = await readJson(req, 512);
+        const clientId = typeof input.clientId === 'string' ? input.clientId.trim() : '';
+        if (!clientIdPattern.test(clientId)) throw fail(400, 'INVALID_CLIENT_ID');
+        touchVisitor(actor, clientId, input.leaving === true);
+        return json({ ok: true });
+      }
       if (collection === 'admin' || (collection === 'stalls' && sub === 'profile')) {
         if (!actor) throw fail(401, 'LOGIN_REQUIRED');
         if (!admin) throw fail(403, 'STAFF_REQUIRED');
@@ -321,7 +405,6 @@ export function createCommunityHandler({
         throttle(`write:${actor.id}`, 40);
       }
       const run = (action) => asCommunity(pool, actor, action);
-      const json = (data, status = 200) => sendJson(res, status, data);
       if (parts.length > 5) throw fail(404, 'NOT_FOUND');
       if (collection === 'admin' && key === 'overview' && sub === undefined && method === 'GET') {
         return json(await run(async (db) => {
@@ -329,6 +412,7 @@ export function createCommunityHandler({
           const stalls = await adminStalls(db);
           return {
             ...row.overview,
+            ...presenceStats(),
             trend: row.trend,
             coverage: {
               total: stalls.length,
@@ -337,6 +421,36 @@ export function createCommunityHandler({
             },
           };
         }));
+      }
+      if (collection === 'admin' && key === 'presence' && sub === undefined && method === 'GET') {
+        return json(presenceStats());
+      }
+      if (collection === 'admin' && key === 'users' && sub === undefined && method === 'GET') {
+        const q = text(url.searchParams.get('q')?.trim(), 200, true);
+        const [before, reg, limit] = paging(url, positiveInt);
+        const { rows } = await run((db) =>
+          db.query('SELECT * FROM app.admin_users($1,$2::timestamptz,$3::bigint,$4::integer)', [
+            q,
+            before,
+            reg,
+            limit,
+          ]),
+        );
+        return json(page(rows.map(({ id, item, cursor }) => ({ ...item, id: Number(id), cursor }))));
+      }
+      if (collection === 'admin' && key === 'activities' && sub === undefined && method === 'GET') {
+        const actionFilter = url.searchParams.get('action') || null;
+        const q = text(url.searchParams.get('q')?.trim(), 200, true);
+        const accountFilter = text(url.searchParams.get('account')?.trim(), 200, true);
+        if (actionFilter && !activityActions.has(actionFilter)) throw fail(400, 'INVALID_FILTER');
+        const [before, id, limit] = paging(url, positiveInt);
+        const { rows } = await run((db) =>
+          db.query(
+            'SELECT * FROM app.admin_user_activities($1,$2,$3,$4::timestamptz,$5::bigint,$6::integer)',
+            [actionFilter, q, accountFilter, before, id, limit],
+          ),
+        );
+        return json(page(rows.map(({ item, cursor }) => ({ ...item, cursor }))));
       }
       if (collection === 'admin' && key === 'audit' && sub === undefined && method === 'GET') {
         const { rows } = await run((db) => db.query('SELECT app.admin_recent_operations() AS items'));
@@ -387,6 +501,11 @@ export function createCommunityHandler({
         return json(page(rows.map(({ item, cursor }) => ({ ...item, cursor }))));
       }
       if (collection === 'admin' && key === 'comments' && uuid.test(sub ?? '') && extra === undefined) {
+        if (method === 'GET') {
+          const { rows } = await run((db) => db.query('SELECT app.admin_comment_by_id($1) AS item', [sub]));
+          if (!rows[0]?.item) throw fail(404, 'CONTENT_NOT_FOUND');
+          return json(rows[0].item);
+        }
         if (method === 'PATCH') {
           const input = await readJson(req);
           if (!['approved', 'rejected'].includes(input.status)) throw fail(400, 'INVALID_STATUS');
@@ -427,9 +546,10 @@ export function createCommunityHandler({
 
       if (collection === 'account' && !key && method === 'PATCH') {
         const nickname = text((await readJson(req)).nickname, 80);
-        await run((db) =>
-          db.query('UPDATE app.users SET display_name=$1 WHERE id=$2', [nickname, actor.id]),
-        );
+        await run(async (db) => {
+          await db.query('UPDATE app.users SET display_name=$1 WHERE id=$2', [nickname, actor.id]);
+          await logActivity(db, 'update_nickname', null, null, { nickname });
+        });
         return json({ nickname });
       }
 
@@ -465,6 +585,7 @@ export function createCommunityHandler({
               saved.key,
               actor.id,
             ]);
+            await logActivity(db, 'update_avatar', null, saved.id, {});
             return prev.rows[0]?.avatar_key ?? null;
           });
         } catch (error) {
@@ -483,6 +604,7 @@ export function createCommunityHandler({
           await db.query('UPDATE app.users SET avatar_id=NULL, avatar_key=NULL WHERE id=$1', [
             actor.id,
           ]);
+          await logActivity(db, 'reset_avatar', null, null, {});
           return prev.rows[0]?.avatar_key ?? null;
         });
         if (oldKey) await removeFiles([oldKey]);
@@ -520,7 +642,7 @@ export function createCommunityHandler({
         const comment = await run(async (db) => {
           await requireStall(db, key);
           const { rows } = await db.query(
-            `SELECT ${publicCommentFields} FROM app.comments c
+            `SELECT ${commentFieldsFor(admin)} FROM app.comments c
              WHERE c.stall_id=$1 AND c.id=$3 AND c.status='approved'`,
             [key, actor?.id, extra],
           );
@@ -536,15 +658,20 @@ export function createCommunityHandler({
           await run(async (db) => {
             if (method === 'PUT') {
               await requireStall(db, key);
-              await db.query(
-                `INSERT INTO app.${table}(user_id,stall_id) VALUES($1,$2) ON CONFLICT DO NOTHING`,
+              const inserted = await db.query(
+                `INSERT INTO app.${table}(user_id,stall_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING stall_id`,
                 [actor.id, key],
               );
-            } else
-              await db.query(`DELETE FROM app.${table} WHERE user_id=$1 AND stall_id=$2`, [
-                actor.id,
-                key,
-              ]);
+              if (inserted.rowCount)
+                await logActivity(db, sub === 'likes' ? 'like_stall' : 'favorite_stall', key, key);
+            } else {
+              const removed = await db.query(
+                `DELETE FROM app.${table} WHERE user_id=$1 AND stall_id=$2 RETURNING stall_id`,
+                [actor.id, key],
+              );
+              if (removed.rowCount)
+                await logActivity(db, sub === 'likes' ? 'unlike_stall' : 'unfavorite_stall', key, key);
+            }
           });
           return json({ selected: method === 'PUT' });
         }
@@ -574,7 +701,7 @@ export function createCommunityHandler({
             const result = await run(async (db) => {
               await requireStall(db, key);
               const { rows } = await db.query(
-                `SELECT ${publicCommentFields},c.created_at::text AS cursor
+                `SELECT ${commentFieldsFor(admin)},c.created_at::text AS cursor
                  FROM app.comments c
                  WHERE c.stall_id=$1 AND c.status='approved' AND c.parent_id IS NULL
                  AND ($3::timestamptz IS NULL OR (c.created_at,c.id)<($3::timestamptz,$4::uuid))
@@ -586,7 +713,7 @@ export function createCommunityHandler({
               const repliesByRoot = new Map();
               if (rootIds.length) {
                 const { rows: replyRows } = await db.query(
-                  `SELECT ${publicCommentFields}
+                  `SELECT ${commentFieldsFor(admin)}
                    FROM app.comments c
                    WHERE c.root_id=ANY($1::uuid[]) AND c.status='approved'
                    ORDER BY c.created_at ASC, c.id ASC`,
@@ -662,19 +789,33 @@ export function createCommunityHandler({
         const result = await run(async (db) => {
           if (method === 'PUT') {
             const exists = await db.query(
-              `SELECT 1 FROM app.comments WHERE id=$1 AND status='approved'`,
+              `SELECT stall_id, body FROM app.comments WHERE id=$1 AND status='approved'`,
               [key],
             );
             if (!exists.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
-            await db.query(
-              'INSERT INTO app.comment_likes(user_id,comment_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
+            const inserted = await db.query(
+              'INSERT INTO app.comment_likes(user_id,comment_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING comment_id',
               [actor.id, key],
             );
+            if (inserted.rowCount) {
+              await logActivity(db, 'like_comment', exists.rows[0].stall_id, key, {
+                excerpt: exists.rows[0].body.slice(0, 120),
+              });
+            }
           } else {
-            await db.query('DELETE FROM app.comment_likes WHERE user_id=$1 AND comment_id=$2', [
-              actor.id,
-              key,
-            ]);
+            const removed = await db.query(
+              'DELETE FROM app.comment_likes WHERE user_id=$1 AND comment_id=$2 RETURNING comment_id',
+              [actor.id, key],
+            );
+            if (removed.rowCount) {
+              const target = await db.query(
+                'SELECT stall_id, body FROM app.comments WHERE id=$1',
+                [key],
+              );
+              await logActivity(db, 'unlike_comment', target.rows[0]?.stall_id ?? null, key, {
+                excerpt: target.rows[0]?.body?.slice(0, 120) ?? '',
+              });
+            }
           }
           const { rows } = await db.query('SELECT app.comment_like_count($1) AS likes', [key]);
           return { liked: method === 'PUT', likes: rows[0].likes };
@@ -684,13 +825,19 @@ export function createCommunityHandler({
 
       if (collection === 'comments' && uuid.test(key ?? '') && !sub && method === 'PATCH') {
         const body = text((await readJson(req)).body, 2000);
-        const result = await run((db) =>
-          db.query(
+        const result = await run(async (db) => {
+          const updated = await db.query(
             `UPDATE app.comments SET body=$2,status='approved',revision=revision+1,updated_at=now()
-             WHERE id=$1 AND user_id=$3 RETURNING id`,
+             WHERE id=$1 AND user_id=$3 RETURNING id, stall_id`,
             [key, body, actor.id],
-          ),
-        );
+          );
+          if (updated.rowCount) {
+            await logActivity(db, 'edit_comment', updated.rows[0].stall_id, key, {
+              excerpt: body.slice(0, 120),
+            });
+          }
+          return updated;
+        });
         if (!result.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
         return json({ ok: true, status: 'approved' });
       }
@@ -711,7 +858,7 @@ export function createCommunityHandler({
             return [rows[0].storage_key];
           }
           const comment = await db.query(
-            'SELECT id FROM app.comments WHERE id=$1 AND user_id=$2 FOR UPDATE',
+            'SELECT id, stall_id, body FROM app.comments WHERE id=$1 AND user_id=$2 FOR UPDATE',
             [key, actor.id],
           );
           if (!comment.rowCount) throw fail(404, 'CONTENT_NOT_FOUND');
@@ -722,6 +869,9 @@ export function createCommunityHandler({
             [key],
           );
           await db.query('DELETE FROM app.comments WHERE id=$1 AND user_id=$2', [key, actor.id]);
+          await logActivity(db, 'delete_comment', comment.rows[0].stall_id, key, {
+            excerpt: comment.rows[0].body.slice(0, 120),
+          });
           return rows.map(({ storage_key }) => storage_key);
         });
         await removeFiles(keys);
@@ -775,7 +925,7 @@ export function createCommunityHandler({
         const [before, id, limit] = paging(url);
         const { rows } = await run((db) =>
           db.query(
-            `SELECT ${publicCommentFields}, c.stall_id AS "stallId", left(parent.body, 160) AS "parentExcerpt",
+            `SELECT ${commentFieldsFor(admin)}, c.stall_id AS "stallId", left(parent.body, 160) AS "parentExcerpt",
                c.created_at::text AS cursor
              FROM app.comments c JOIN app.comments parent ON parent.id=c.parent_id
              JOIN app.stalls s ON s.id=c.stall_id JOIN app.floors f ON f.id=s.floor_id
@@ -807,6 +957,7 @@ export function createCommunityHandler({
                   app.comment_like_count(c.id) AS likes,
                   EXISTS(SELECT 1 FROM app.comment_likes cl WHERE cl.user_id=$4 AND cl.comment_id=c.id) AS liked,
                   app.public_nickname(c.user_id) AS nickname,
+                  ${admin ? 'app.admin_user_account(c.user_id) AS "authorAccount",' : ''}
                   app.public_avatar(c.user_id) AS "avatarId",
                   app.public_avatar_color(c.user_id) AS "avatarColor",
                   c.created_at AS "createdAt",c.created_at::text AS cursor

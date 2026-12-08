@@ -68,6 +68,14 @@ DO $$ BEGIN
         app.admin_recent_operations(),app.admin_activity_week()
         TO foodmap_interaction;
     END IF;
+    IF to_regclass('app.user_activity_log') IS NOT NULL THEN
+      GRANT EXECUTE ON FUNCTION app.admin_user_account(uuid),
+        app.log_user_activity(text,text,text,jsonb),
+        app.admin_comment_by_id(uuid),
+        app.admin_users(text,timestamptz,bigint,integer),
+        app.admin_user_activities(text,text,text,timestamptz,bigint,integer)
+        TO foodmap_interaction;
+    END IF;
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname='foodmap_api') THEN
       GRANT foodmap_interaction TO foodmap_api;
     END IF;

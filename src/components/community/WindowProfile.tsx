@@ -15,6 +15,13 @@ export function WindowProfile({ stall }: { stall: DisplayProfile }) {
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
+  const scrollRaf = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    };
+  }, []);
 
   const photos = useMemo(() => {
     const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys);
@@ -50,12 +57,16 @@ export function WindowProfile({ stall }: { stall: DisplayProfile }) {
   }
 
   function handleScroll() {
-    const el = trackRef.current;
-    if (!el || el.clientWidth <= 0) return;
-    const next = Math.round(el.scrollLeft / el.clientWidth);
-    if (next >= 0 && next < total && next !== activeIndex) {
-      setActiveIndex(next);
-    }
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const el = trackRef.current;
+      if (!el || el.clientWidth <= 0) return;
+      const next = Math.round(el.scrollLeft / el.clientWidth);
+      if (next >= 0 && next < total) {
+        setActiveIndex((prev) => (prev === next ? prev : next));
+      }
+    });
   }
 
   const lightboxItems = useMemo(
@@ -91,6 +102,7 @@ export function WindowProfile({ stall }: { stall: DisplayProfile }) {
               >
                 <img
                   loading={idx === 0 ? 'eager' : 'lazy'}
+                  decoding="async"
                   src={src}
                   alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
                   onError={() =>

@@ -114,9 +114,7 @@ export function StallCommunity({
   stallId,
   account,
   mobile,
-  expanded,
   writing,
-  expandDetail,
   onWritingChange,
   onLogin,
   onFavorite,
@@ -129,9 +127,7 @@ export function StallCommunity({
   stallId: string;
   account: Account;
   mobile: boolean;
-  expanded: boolean;
   writing: boolean;
-  expandDetail: () => void;
   onWritingChange: (writing: boolean) => void;
   onLogin: () => void;
   onFavorite: () => void;
@@ -154,7 +150,8 @@ export function StallCommunity({
   const [showPhotoTray, setShowPhotoTray] = useState(false);
   const commentHeading = useRef<HTMLHeadingElement>(null);
   const commentInput = useRef<HTMLInputElement>(null);
-  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const photoTrayRef = useRef<HTMLDivElement>(null);
+  const photoToggleRef = useRef<HTMLButtonElement>(null);
   const [stateVersion, setStateVersion] = useState(0);
   const [feedVersion, setFeedVersion] = useState(0);
   const [stateError, setStateError] = useState('');
@@ -196,6 +193,47 @@ export function StallCommunity({
   useEffect(() => {
     if (commentId) commentHeading.current?.focus();
   }, [commentId]);
+
+  useEffect(() => {
+    if (!showPhotoTray) return;
+    const isInsideTray = (target: EventTarget | null) =>
+      target instanceof Node && !!photoTrayRef.current?.contains(target);
+    const isInsideToggle = (target: EventTarget | null) =>
+      target instanceof Node && !!photoToggleRef.current?.contains(target);
+
+    const onPointerDown = (event: PointerEvent) => {
+      if (isInsideTray(event.target) || isInsideToggle(event.target)) return;
+      setShowPhotoTray(false);
+    };
+    const onScrollOrWheel = (event: Event) => {
+      if (isInsideTray(event.target)) return;
+      setShowPhotoTray(false);
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      if (isInsideTray(event.target)) return;
+      setShowPhotoTray(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setShowPhotoTray(false);
+      }
+    };
+
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('scroll', onScrollOrWheel, true);
+    window.addEventListener('wheel', onScrollOrWheel, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('scroll', onScrollOrWheel, true);
+      window.removeEventListener('wheel', onScrollOrWheel);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [showPhotoTray]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -338,24 +376,6 @@ export function StallCommunity({
       <div
         className="community-feed-pane xhs-feed-pane"
         hidden={writing}
-        onTouchStart={(event) => {
-          const touch = event.touches[0];
-          swipe.current =
-            mobile && !expanded && event.touches.length === 1
-              ? { x: touch.clientX, y: touch.clientY }
-              : null;
-        }}
-        onTouchCancel={() => {
-          swipe.current = null;
-        }}
-        onTouchEnd={(event) => {
-          const start = swipe.current;
-          const touch = event.changedTouches[0];
-          swipe.current = null;
-          if (!start || !touch) return;
-          const dy = start.y - touch.clientY;
-          if (dy > 36 && dy > Math.abs(start.x - touch.clientX)) expandDetail();
-        }}
       >
         {commentId && (
           <div className="community-feed-title">
@@ -418,11 +438,25 @@ export function StallCommunity({
       {!commentId && (
         <form className="xhs-bottom-composer" onSubmit={sendComment}>
           {(showPhotoTray || photos.length > 0) && (
-            <div className="xhs-photo-tray">
+            <div className="xhs-photo-tray" ref={photoTrayRef}>
+              {showPhotoTray && (
+                <div className="xhs-photo-tray-head">
+                  <span className="xhs-photo-tray-title">添加照片</span>
+                  <button
+                    type="button"
+                    className="xhs-photo-tray-close"
+                    aria-label="关闭选图面板"
+                    onClick={() => setShowPhotoTray(false)}
+                  >
+                    <UiIcon name="close" size={13} />
+                  </button>
+                </div>
+              )}
               <CommentPhotos
                 mobile={mobile}
                 files={photos}
                 disabled={busy}
+                pickerOpen={showPhotoTray}
                 onChange={savePhotos}
               />
             </div>
@@ -433,11 +467,11 @@ export function StallCommunity({
                 <UserAvatar
                   avatarColor={account.user?.avatarColor}
                   avatarId={account.user?.avatarId}
-                  size={22}
+                  size={mobile ? 18 : 22}
                 />
               ) : (
                 <span className="xhs-guest-icon" aria-hidden="true">
-                  <UiIcon name="user" size={14} />
+                  <UiIcon name="user" size={mobile ? 12 : 14} />
                 </span>
               )}
               <input
@@ -452,6 +486,7 @@ export function StallCommunity({
                 onChange={(event) => saveDraft(event.target.value)}
               />
               <button
+                ref={photoToggleRef}
                 type="button"
                 className={`xhs-photo-toggle${showPhotoTray || photos.length > 0 ? ' is-active' : ''}`}
                 aria-label="添加评论配图"

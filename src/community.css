@@ -718,7 +718,7 @@
 }
 @media (max-width: 700px) {
   .app.floating-shell #floating-header.header {
-    grid-template-columns: minmax(0, 1fr) 112px 22px auto auto;
+    grid-template-columns: minmax(0, 1fr) 100px 26px auto auto;
   }
   .header-account {
     grid-column: 5;
@@ -727,11 +727,12 @@
   }
   .account-entry {
     justify-content: center;
+    gap: 4px;
     min-width: 44px;
-    min-height: 44px;
-    max-width: 96px;
-    padding: 0 8px;
-    border-radius: 10px;
+    min-height: 34px;
+    max-width: 84px;
+    padding: 0 10px;
+    border-radius: 9px;
     font-size: 12px;
   }
   .app.floating-shell #floating-header .header-location span,
@@ -755,14 +756,28 @@
     height: calc(var(--detail-viewport-height, 100dvh) * 0.72);
     padding: 0 0 env(safe-area-inset-bottom);
     border-width: 1px 0 0;
-    border-radius: 0;
+    border-radius: 18px 18px 0 0;
+    box-shadow: 0 -4px 16px rgba(15, 11, 24, 0.12);
+    contain: layout style;
     animation: none;
-    transition: height 180ms ease-out;
+    transition: none;
+  }
+  .app.floating-shell[data-interface-theme='night']
+    .detail-panel-anchor.is-docked > .detail-panel.detail-with-community {
+    box-shadow: 0 -6px 20px rgba(8, 6, 14, 0.36);
+  }
+  .app.floating-shell .detail-panel-anchor.is-docked.is-sheet-moving > .detail-panel.detail-with-community {
+    will-change: transform;
+    user-select: none;
+  }
+  .app.floating-shell .detail-panel-anchor.is-docked.is-sheet-moving .xhs-bottom-composer {
+    will-change: transform;
   }
   .app.floating-shell .detail-panel-anchor.is-docked > .detail-panel:is(.is-expanded, .is-writing) {
     height: var(--detail-viewport-height, 100dvh);
     padding-top: env(safe-area-inset-top);
     border-top: 0;
+    border-radius: 0;
   }
   .is-docked .detail-panel > :not(.detail-top) {
     animation: none;
@@ -784,8 +799,9 @@
   }
   .is-docked .detail-with-community > .detail-top {
     margin: 0 16px;
-    cursor: default;
-    touch-action: auto;
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
   }
   .app.floating-shell .is-docked .detail-panel .detail-top button {
     width: 44px;
@@ -986,7 +1002,7 @@
 }
 @media (max-width: 420px) {
   .app.floating-shell #floating-header.header {
-    grid-template-columns: minmax(0, 1fr) 112px 22px auto;
+    grid-template-columns: minmax(0, 1fr) 100px 26px auto;
   }
   .app.floating-shell #floating-header .header-location {
     display: none;
@@ -997,10 +1013,10 @@
 }
 @media (max-width: 359px) {
   .app.floating-shell #floating-header.header {
-    grid-template-columns: minmax(0, 1fr) 106px 20px auto;
+    grid-template-columns: minmax(0, 1fr) 92px 22px auto;
   }
   .account-entry {
-    max-width: 82px;
+    max-width: 74px;
   }
   .community-toolbar {
     gap: 4px;
@@ -1784,6 +1800,7 @@
 .xhs-thread {
   padding: 12px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--line, #e5e0e7) 60%, transparent);
+  contain: layout style;
 }
 .xhs-thread:last-of-type {
   border-bottom: 0;
@@ -2226,10 +2243,42 @@
   padding: 8px 2px 2px;
 }
 .xhs-photo-tray {
-  padding: 8px 2px 4px;
-  max-height: 180px;
+  padding: 6px 2px 4px;
+  max-height: 190px;
   overflow-y: auto;
   border-bottom: 1px dashed color-mix(in srgb, var(--line, #e5e0e7) 75%, transparent);
+}
+.xhs-photo-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.xhs-photo-tray-title {
+  font-size: 11px;
+  color: var(--muted, #7a7380);
+  line-height: 1;
+}
+.stall-community .xhs-photo-tray-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--line, #e5e0e7) 55%, transparent);
+  color: var(--muted, #7a7380);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.stall-community .xhs-photo-tray-close:hover {
+  background: color-mix(in srgb, var(--line, #e5e0e7) 90%, transparent);
+  color: var(--ink, #302b34);
 }
 .xhs-photo-tray .comment-photo-picker {
   margin-top: 0;
@@ -2585,8 +2634,9 @@
     display: flex;
     flex-direction: column;
     overflow-y: auto;
-    scroll-behavior: smooth;
+    scroll-behavior: auto;
     overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
   }
   .is-docked .detail-unified-body > #window-profile-section {
@@ -2630,17 +2680,73 @@
   .is-docked .stall-community .xhs-icon-btn {
     min-height: 28px;
   }
-  .is-docked .stall-community .xhs-send-pill {
-    min-height: 32px;
-    padding: 4px 14px;
-    font-size: 12.5px;
+  .is-docked .xhs-bottom-composer .xhs-bottom-bar {
+    padding: 5px 0 2px;
+    gap: 7px;
   }
-  .is-docked .stall-community .xhs-bar-action {
-    min-height: 34px;
+  .is-docked .xhs-input-pill {
+    min-height: 30px;
+    height: 32px;
+    padding: 1px 4px 1px 7px;
+    gap: 5px;
+  }
+  .is-docked .xhs-input-pill .xhs-guest-icon {
+    width: 18px;
+    height: 18px;
+  }
+  .is-docked .xhs-input-pill .xhs-guest-icon svg {
+    width: 12px;
+    height: 12px;
+  }
+  .is-docked .stall-community .xhs-photo-toggle {
+    min-height: 26px;
+    height: 26px;
+    width: 26px;
+  }
+  .is-docked .stall-community .xhs-photo-toggle svg {
+    width: 15px;
+    height: 15px;
+  }
+  .is-docked .stall-community .xhs-send-pill {
+    min-height: 30px;
+    padding: 3px 12px;
     font-size: 12px;
   }
+  .is-docked .stall-community .xhs-bar-action {
+    min-height: 30px;
+    padding: 2px 5px;
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .is-docked .stall-community .xhs-bar-action svg {
+    width: 16px;
+    height: 16px;
+  }
   .is-docked .stall-community .xhs-input-pill input {
-    font-size: 14px;
+    font-size: 12px;
+    line-height: 1.2;
+    padding: 2px 2px !important;
+  }
+  .is-docked .xhs-photo-tray {
+    padding: 5px 0 4px;
+  }
+  .is-docked .xhs-photo-tray-head {
+    margin-bottom: 4px;
+  }
+  .is-docked .comment-photo-mobile-actions {
+    gap: 6px;
+  }
+  .is-docked .stall-community .comment-photo-action-btn {
+    min-height: 30px;
+    height: 30px;
+    padding: 0 8px;
+    gap: 5px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+  .is-docked .stall-community .comment-photo-action-btn svg {
+    width: 14px;
+    height: 14px;
   }
 }
 
@@ -2850,7 +2956,8 @@
 
 @media (max-width: 700px) {
   .is-docked .detail-sheet-handle {
-    height: 22px;
+    height: 26px;
+    cursor: ns-resize;
   }
   .is-docked .detail-top h2 {
     font-size: 15.5px !important;
@@ -2862,12 +2969,17 @@
     min-height: 34px;
   }
   .is-docked .detail-section-nav {
-    margin: 0 16px 4px;
-    gap: 16px;
+    margin: 0 16px 2px;
+    gap: 14px;
   }
   .is-docked .detail-section-nav button {
-    min-height: 32px;
-    font-size: 13px;
+    min-height: 28px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .is-docked .detail-section-nav button svg {
+    width: 13px;
+    height: 13px;
   }
   .is-docked .detail-unified-body > #window-profile-section,
   .is-docked #window-profile-section {
@@ -2880,6 +2992,8 @@
     border-radius: 0;
     border: 0;
     height: clamp(260px, 48dvh, 460px);
+    contain: layout paint style;
+    transform: translateZ(0);
   }
   .is-docked .window-carousel-arrow {
     width: 30px;
@@ -3382,6 +3496,95 @@
     .venue-arrow {
     transform: translateX(2px);
     opacity: 1;
+  }
+}
+
+
+@media (max-width: 700px) {
+  /* P3: Nimble, compact mobile venue cards */
+  .app.floating-shell.view-campus .sidebar .venue-list {
+    gap: 2px;
+  }
+  .app.floating-shell.view-campus .venue-card {
+    min-height: 46px;
+    padding: 7px 10px;
+    gap: 10px;
+    border-radius: 10px;
+  }
+  .app.floating-shell.view-campus .venue-card:is(:hover, :focus-visible, .is-highlighted) {
+    border-radius: 10px;
+  }
+  .app.floating-shell.view-campus .venue-card.is-highlighted::before {
+    height: 18px;
+    border-radius: 0 2px 2px 0;
+  }
+  .app.floating-shell.view-campus .sidebar .venue-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    flex-shrink: 0;
+  }
+  .app.floating-shell.view-campus .sidebar .venue-icon svg {
+    width: 15px;
+    height: 15px;
+  }
+  .app.floating-shell.view-campus .sidebar .venue-copy strong {
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.3;
+  }
+  .app.floating-shell.view-campus .venue-number {
+    position: static;
+    order: 2;
+    margin-left: auto;
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.5;
+  }
+  .app.floating-shell.view-campus .venue-arrow {
+    order: 3;
+    margin-left: 2px;
+    opacity: 0.65;
+  }
+  .app.floating-shell.view-campus .venue-arrow svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* P2: Nimble, compact mobile floor & stall cards */
+  .app.floating-shell:is(.view-building, .view-floor) .sidebar :is(.floor-card, .stall-card) {
+    min-height: 48px;
+    padding: 8px 12px;
+    gap: 10px;
+    border-radius: 11px;
+    margin-bottom: 6px;
+  }
+  .app.floating-shell:is(.view-building, .view-floor)
+    .sidebar
+    :is(.floor-card, .stall-card):is(:hover, :focus-visible, .selected) {
+    border-radius: 11px;
+  }
+  .app.floating-shell:is(.view-building, .view-floor) .sidebar :is(.floor-card > b, .stall-number) {
+    width: 30px;
+    height: 28px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 7px;
+  }
+  .app.floating-shell:is(.view-building, .view-floor) .sidebar .floor-card > span {
+    font-size: 14.5px;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  .app.floating-shell:is(.view-building, .view-floor) .sidebar .stall-card strong {
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 1.35;
+  }
+  .app.floating-shell:is(.view-building, .view-floor) .sidebar :is(.floor-card > svg, .stall-card > svg) {
+    width: 15px;
+    height: 15px;
+    opacity: 0.7;
   }
 }
 

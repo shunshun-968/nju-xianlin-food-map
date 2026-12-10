@@ -165,9 +165,22 @@
     top: 8px;
     left: 8px;
     right: 8px;
-    height: 60px;
-    padding: 0 14px;
-    border-radius: 14px;
+    height: 52px;
+    padding: 0 12px;
+    border-radius: 12px;
+  }
+  .floating-shell .header-reveal {
+    width: 92px;
+    height: 9px;
+    border-radius: 0 0 7px 7px;
+  }
+  .floating-shell .header-reveal span {
+    width: 28px;
+    height: 2.5px;
+  }
+  .floating-shell.header-open .header-reveal {
+    opacity: 0;
+    pointer-events: none;
   }
   .sidebar-dock {
     top: 82px;
@@ -187,7 +200,10 @@
   }
   .floating-shell .breadcrumbs,
   .floating-shell .compass-rose {
-    top: 76px;
+    top: 62px;
+  }
+  .floating-shell .map-status {
+    top: 64px;
   }
   .floating-shell.header-hidden .breadcrumbs,
   .floating-shell.header-hidden .compass-rose {
@@ -299,18 +315,19 @@
 }
 
 @media (max-width: 700px) {
-  /* A 28px pull tab remains visible when the sheet is collapsed. */
+  /* A 28px pull tab remains visible when the sheet is collapsed; flush white to viewport bottom. */
   .floating-shell .sidebar-dock {
     top: auto;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    left: 10px;
-    right: 10px;
+    bottom: 0;
+    left: 0;
+    right: 0;
     width: auto;
     height: 54vh;
     height: min(54dvh, 430px);
-    max-height: calc(100dvh - 100px);
+    max-height: calc(100dvh - 80px);
     overflow: hidden;
-    border-radius: 20px;
+    border-radius: 20px 20px 0 0;
+    background: #fffefd;
     transition: height .28s cubic-bezier(.22, 1, .36, 1);
   }
   .floating-shell .sidebar-height-guide {
@@ -321,8 +338,9 @@
   }
   .floating-shell .sidebar-dock.is-dragging { transition: none; }
   .floating-shell .sidebar-dock .sidebar {
-    padding: 32px 12px 12px;
-    border-radius: 20px;
+    padding: 30px 14px max(12px, env(safe-area-inset-bottom));
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
     background: #fffefd;
   }
   .floating-shell .sidebar-dock .sidebar-top { margin-bottom: 9px; }
@@ -350,8 +368,8 @@
     border-radius: 3px;
     background: #b59ac7;
   }
-  .floating-shell .map-bottom { bottom: 48px; }
-  .floating-shell .map-scale { bottom: 48px; }
+  .floating-shell .map-bottom { bottom: 40px; }
+  .floating-shell .map-scale { bottom: 40px; }
   .floating-shell .modal-backdrop {
     align-items: center;
     justify-items: center;

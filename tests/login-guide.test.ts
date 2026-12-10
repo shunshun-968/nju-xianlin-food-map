@@ -16,7 +16,11 @@ test('desktop login guide places cloud down-left and points paper plane up-right
   assert.equal(layout.trailPath.split('C ').length - 1, 5);
 });
 
-test('mobile login guide stays cleanly inside 390px and 320px viewports', () => {
+test('mobile login guide stays cleanly inside 390px and 320px viewports and scales down compactly', () => {
+  const desktop = computeLoginGuideLayout(
+    { left: 1320, top: 24, right: 1404, bottom: 62, width: 84, height: 38 },
+    { width: 1440, height: 900 },
+  );
   for (const width of [390, 320]) {
     const target = {
       left: width - 74,
@@ -35,6 +39,14 @@ test('mobile login guide stays cleanly inside 390px and 320px viewports', () => 
     );
     assert.ok(layout.cloud.top > target.bottom, `cloud clears header at ${width}px`);
     assert.ok(layout.plane.angleDeg < 0 && layout.plane.angleDeg > -90);
+    assert.ok(
+      layout.cloud.width <= 145 && layout.cloud.width < desktop.cloud.width * 0.7,
+      `mobile cloud scaled down cleanly at ${width}px`,
+    );
+    assert.ok(
+      layout.plane.scale < desktop.plane.scale * 0.75,
+      `mobile paper plane scaled down cleanly at ${width}px`,
+    );
   }
 });
 

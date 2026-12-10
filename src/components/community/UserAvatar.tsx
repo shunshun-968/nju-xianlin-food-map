@@ -44,6 +44,7 @@ export function UserAvatar({
           width={size}
           height={size}
           loading="lazy"
+          decoding="async"
           onError={() => setFailedId(avatarId)}
         />
       ) : (

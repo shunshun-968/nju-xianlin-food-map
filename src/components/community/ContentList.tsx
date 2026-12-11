@@ -256,6 +256,7 @@ function ThreadCommentRow({
               >
                 <img
                   loading="lazy"
+                  decoding="async"
                   src={imageUrl(photo.id)}
                   alt={`评论配图 ${index + 1}`}
                   width={photo.width}
@@ -540,6 +541,7 @@ export function ContentList({
                   <div className="xhs-note-cover">
                     <img
                       loading="lazy"
+                      decoding="async"
                       src={imageUrl(cover.id)}
                       alt={place || '评论配图'}
                       width={cover.width}
@@ -631,7 +633,7 @@ export function ContentList({
               aria-label="查看大图"
               onClick={(event) => openImageLightbox(gallery, idx, event.currentTarget)}
             >
-              <img loading="lazy" src={imageUrl(item.id)} alt="窗口用户图片" />
+              <img loading="lazy" decoding="async" src={imageUrl(item.id)} alt="窗口用户图片" />
             </button>
             <div className="xhs-photo-meta">
               <span className="xhs-note-author">

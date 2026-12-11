@@ -1,43 +1,51 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { computeLoginGuideLayout, type LoginGuideLayout } from '../lib/login-guide-layout';
-import { dismissLoginGuide, hasSeenLoginGuide } from '../lib/model-guide-session';
 import './login-guide.css';
 
 type Props = {
-  /** Only active on the first-page campus view when signed out and header is visible. */
+  /** Active whenever the user is signed out and the floating top header is dropped down. */
   active: boolean;
   night: boolean;
   onOpenLogin: () => void;
 };
 
 /**
- * Cloud + curly dashed trail + paper airplane onboarding guide pointing at the header
- * login button on a device/browser's very first visit to the campus map.
+ * Cloud + curly dashed trail + paper airplane guide pointing at the header login button
+ * whenever the user is signed out and the top dropdown header is open.
  */
 export function LoginGuide({ active, night, onOpenLogin }: Props) {
   const uid = useId().replace(/:/g, '');
-  const [phase, setPhase] = useState<'shown' | 'closing' | 'done'>(() =>
-    hasSeenLoginGuide() ? 'done' : 'shown',
+  const [phase, setPhase] = useState<'shown' | 'closing' | 'hidden'>(() =>
+    active ? 'shown' : 'hidden',
   );
   const [measured, setMeasured] = useState<{
     layout: LoginGuideLayout;
     viewport: { width: number; height: number };
   } | null>(null);
-  const cloudRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
 
-  const dismiss = useCallback(() => {
+  useEffect(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    if (active) {
+      setPhase('shown');
+      return;
+    }
     setPhase((current) => {
-      if (current !== 'shown') return current;
-      dismissLoginGuide();
+      if (current === 'hidden') return current;
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        return 'done';
+        return 'hidden';
       }
-      closeTimer.current = window.setTimeout(() => setPhase('done'), 220);
+      closeTimer.current = window.setTimeout(() => {
+        closeTimer.current = null;
+        setPhase('hidden');
+      }, 210);
       return 'closing';
     });
-  }, []);
+  }, [active]);
 
   useEffect(() => {
     return () => {
@@ -45,33 +53,52 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
     };
   }, []);
 
-  const visible = active && phase !== 'done';
+  const visible = phase !== 'hidden';
 
   useLayoutEffect(() => {
-    if (!visible) return;
+    if (!active) return;
     let raf = 0;
     let raf2 = 0;
 
     const measure = () => {
+      const header = document.querySelector<HTMLElement>('#floating-header');
       const target = document.querySelector<HTMLElement>('.header .account-entry');
       if (!target) {
         setMeasured(null);
         return;
       }
       const rect = target.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0 || rect.bottom <= 0) {
+      // Compensate for the floating header's slide-in translateY so re-opening the header
+      // immediately positions the guide at the settled login button coordinates without jumping.
+      let offsetY = 0;
+      if (header && typeof DOMMatrixReadOnly !== 'undefined') {
+        const transform = getComputedStyle(header).transform;
+        if (transform && transform !== 'none') {
+          try {
+            offsetY = new DOMMatrixReadOnly(transform).m42;
+          } catch {
+            offsetY = 0;
+          }
+        }
+      }
+      const settledTop = rect.top - offsetY;
+      const settledBottom = rect.bottom - offsetY;
+      if (rect.width <= 0 || rect.height <= 0 || settledBottom <= 0) {
         setMeasured(null);
         return;
       }
-      const viewport = { width: window.innerWidth, height: window.innerHeight };
+      const viewport = {
+        width: document.documentElement.clientWidth || window.innerWidth,
+        height: document.documentElement.clientHeight || window.innerHeight,
+      };
       setMeasured({
         viewport,
         layout: computeLoginGuideLayout(
           {
             left: rect.left,
-            top: rect.top,
+            top: settledTop,
             right: rect.right,
-            bottom: rect.bottom,
+            bottom: settledBottom,
             width: rect.width,
             height: rect.height,
           },
@@ -94,10 +121,12 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
     const target = document.querySelector<HTMLElement>('.header .account-entry');
     const observer =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleMeasure) : null;
+    if (observer) observer.observe(document.documentElement);
     if (observer && header) observer.observe(header);
     if (observer && target) observer.observe(target);
 
     window.addEventListener('resize', scheduleMeasure);
+    window.visualViewport?.addEventListener('resize', scheduleMeasure);
     window.addEventListener('foodmap:overlays', scheduleMeasure);
     header?.addEventListener('transitionend', scheduleMeasure);
     return () => {
@@ -105,45 +134,17 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
       cancelAnimationFrame(raf2);
       observer?.disconnect();
       window.removeEventListener('resize', scheduleMeasure);
+      window.visualViewport?.removeEventListener('resize', scheduleMeasure);
       window.removeEventListener('foodmap:overlays', scheduleMeasure);
       header?.removeEventListener('transitionend', scheduleMeasure);
     };
-  }, [visible, night]);
-
-  useEffect(() => {
-    if (!active || phase !== 'shown') return;
-
-    const onPointerDown = (event: PointerEvent) => {
-      const node = event.target as Element | null;
-      if (!node) return;
-      // Keep the guide open when toggling Day/Night so users can inspect both themes.
-      if (node.closest('.theme-toggle')) return;
-      // Cloud click & close button handle dismissal themselves.
-      if (cloudRef.current?.contains(node)) return;
-      // Clicking the login button or anywhere else on the page marks the guide seen.
-      dismiss();
-    };
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        dismiss();
-      }
-    };
-
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKeyDown, true);
-    };
-  }, [active, phase, dismiss]);
+  }, [active, night]);
 
   if (!visible || !measured) return null;
 
   const { layout, viewport } = measured;
   const { cloud, plane, targetRing, trailPath } = layout;
+  const isMobile = viewport.width <= 700;
 
   // Hand-drawn puffy cloud silhouette (matches the cute asymmetric watercolor reference).
   const cloudPath =
@@ -172,7 +173,9 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
         className="login-guide-canvas"
         width={viewport.width}
         height={viewport.height}
+        style={{ width: viewport.width, height: viewport.height }}
         viewBox={`0 0 ${viewport.width} ${viewport.height}`}
+        preserveAspectRatio="xMinYMin meet"
         fill="none"
         aria-hidden="true"
       >
@@ -211,10 +214,10 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
           className="login-guide-trail"
           d={trailPath}
           stroke={night ? '#b7c7f7' : '#9bb3cf'}
-          strokeWidth={night ? 2.4 : 2.5}
+          strokeWidth={isMobile ? (night ? 1.9 : 2) : night ? 2.4 : 2.5}
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeDasharray="6 6.5"
+          strokeDasharray={isMobile ? '4.5 5' : '6 6.5'}
         />
 
         {/* Origami paper airplane oriented cleanly toward the login button */}
@@ -297,10 +300,9 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
 
       {/* Interactive watercolor/starry cloud bubble */}
       <div
-        ref={cloudRef}
         className="login-guide-cloud-wrap"
-        role="dialog"
-        aria-label="首次登录导览"
+        role="region"
+        aria-label="登录提示"
         style={{
           left: cloud.left,
           top: cloud.top,
@@ -312,10 +314,7 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
           type="button"
           className="login-guide-cloud-btn"
           aria-label="快来登录吧，点击前往登录"
-          onClick={() => {
-            dismiss();
-            onOpenLogin();
-          }}
+          onClick={onOpenLogin}
         >
           <svg
             className="login-guide-cloud-svg"
@@ -523,18 +522,6 @@ export function LoginGuide({ active, night, onOpenLogin }: Props) {
           <span className="login-guide-copy">
             <strong>快来登录吧！</strong>
           </span>
-        </button>
-
-        <button
-          type="button"
-          className="login-guide-close"
-          aria-label="关闭登录导览"
-          onClick={(event) => {
-            event.stopPropagation();
-            dismiss();
-          }}
-        >
-          ×
         </button>
       </div>
     </div>,

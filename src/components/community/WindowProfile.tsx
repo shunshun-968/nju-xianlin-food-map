@@ -42,6 +42,13 @@ export function WindowProfile({
   const trackRef = useRef<HTMLDivElement>(null);
   const pressedPhoto = useRef<string | null>(null);
   const [nearby, setNearby] = useState(false);
+  const scrollRaf = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    };
+  }, []);
 
   const photos = useMemo(() => {
     const keys = getStallPhotoKeys(stall.id, stall.photoKey, stall.photoKeys, {
@@ -95,12 +102,16 @@ export function WindowProfile({
   }
 
   function handleScroll() {
-    const el = trackRef.current;
-    if (!el || el.clientWidth <= 0) return;
-    const next = Math.round(el.scrollLeft / el.clientWidth);
-    if (next >= 0 && next < total && next !== activeIndex) {
-      setActiveIndex(next);
-    }
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const el = trackRef.current;
+      if (!el || el.clientWidth <= 0) return;
+      const next = Math.round(el.scrollLeft / el.clientWidth);
+      if (next >= 0 && next < total) {
+        setActiveIndex((prev) => (prev === next ? prev : next));
+      }
+    });
   }
 
   const lightboxItems = useMemo(

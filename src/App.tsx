@@ -6,7 +6,7 @@ import { CampusMap } from './components/CampusMap';
 import { UiIcon } from './components/UiIcon';
 import { CompassRose } from './components/CompassRose';
 import { FloatingSidebar } from './components/FloatingSidebar';
-import { DraggableDetailPanel } from './components/DraggableDetailPanel';
+import { DraggableDetailPanel, type DetailSheetPosition } from './components/DraggableDetailPanel';
 import { LoginGuide } from './components/LoginGuide';
 import { LoadingProgress } from './components/LoadingProgress';
 import { southGateCartStall } from './data/south-gate-cart';
@@ -154,28 +154,74 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     setHeaderOpen(false);
   }, []);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
-  const [detailExpanded, setDetailExpanded] = useState(false);
-  const [detailHeight, setDetailHeight] = useState<number | 'collapsed' | null>(null);
+  const [detailPosition, setDetailPosition] = useState<DetailSheetPosition>('default');
   const [composerHost, setComposerHost] = useState<HTMLDivElement | null>(null);
   const mapPickedAt = useRef(-Infinity);
-  const detailCollapsed = detailHeight === 'collapsed';
-
-  function expandDetail(expanded: boolean) {
-    setDetailHeight(null);
-    setDetailExpanded(expanded);
-  }
+  const detailExpanded = detailPosition === 'expanded';
+  const detailCollapsed = detailPosition === 'collapsed';
+  const [detailCoversHeader, setDetailCoversHeader] = useState(false);
+  const [detailSheetAnimating, setDetailSheetAnimating] = useState(false);
+  const [detailBodyScrolling, setDetailBodyScrolling] = useState(false);
+  const detailBodyScrollingRef = useRef(false);
+  const detailScrollRaf = useRef<number | null>(null);
+  const detailScrollIdleTimer = useRef<number | null>(null);
   const [writingComment, setWritingComment] = useState(false);
   const communityEnabled = communityAvailable();
   const detailDocked = mobile && communityEnabled;
+  const clearDetailScrollMotion = useCallback(() => {
+    if (detailScrollRaf.current !== null) {
+      cancelAnimationFrame(detailScrollRaf.current);
+      detailScrollRaf.current = null;
+    }
+    if (detailScrollIdleTimer.current !== null) {
+      window.clearTimeout(detailScrollIdleTimer.current);
+      detailScrollIdleTimer.current = null;
+    }
+    if (detailBodyScrollingRef.current) {
+      detailBodyScrollingRef.current = false;
+      setDetailBodyScrolling(false);
+    }
+  }, []);
+  useEffect(() => clearDetailScrollMotion, [clearDetailScrollMotion]);
   useEffect(() => {
-    setDetailExpanded(false);
-    setDetailHeight(null);
+    setDetailPosition('default');
+    setDetailCoversHeader(false);
+    setDetailSheetAnimating(false);
     setWritingComment(false);
+    clearDetailScrollMotion();
     if (!stallId) {
       setFocusComment(null);
       setActiveDetailTab('profile');
     }
-  }, [stallId, detailDocked]);
+  }, [stallId, detailDocked, clearDetailScrollMotion]);
+  const handleDetailBodyScroll = useCallback(() => {
+    if (detailDocked) {
+      if (!detailBodyScrollingRef.current) {
+        detailBodyScrollingRef.current = true;
+        setDetailBodyScrolling(true);
+      }
+      if (detailScrollIdleTimer.current !== null) {
+        window.clearTimeout(detailScrollIdleTimer.current);
+      }
+      detailScrollIdleTimer.current = window.setTimeout(() => {
+        detailScrollIdleTimer.current = null;
+        detailBodyScrollingRef.current = false;
+        setDetailBodyScrolling(false);
+      }, 160);
+    }
+    if (!communityEnabled || detailScrollRaf.current !== null) return;
+    detailScrollRaf.current = requestAnimationFrame(() => {
+      detailScrollRaf.current = null;
+      const container = detailScroll.current;
+      const comm = communitySection.current;
+      if (!container || !comm) return;
+      const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
+      const commTop = comm.getBoundingClientRect().top - container.getBoundingClientRect().top;
+      const next =
+        commTop <= 40 || (remaining < 1 && container.scrollTop > 0) ? 'community' : 'profile';
+      setActiveDetailTab((prev) => (prev === next ? prev : next));
+    });
+  }, [communityEnabled, detailDocked]);
   useEffect(() => {
     const container = detailScroll.current;
     const section = communitySection.current;
@@ -248,7 +294,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         event.preventDefault();
         if (showInfo) setShowInfo(false);
         else if (detailDocked && writingComment) setWritingComment(false);
-        else if (detailDocked && detailExpanded) expandDetail(false);
+        else if (detailDocked && detailExpanded) setDetailPosition('default');
         else if (stallId) setStallId(null);
         else if (view.level === 'floor') navigate({ level: 'building', venueId: view.venueId });
         else if (view.level === 'building') navigate({ level: 'campus' });
@@ -829,7 +875,14 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 view={view}
                 theme={theme}
                 interfaceTheme={interfaceTheme}
-                paused={showInfo}
+                paused={
+                  showInfo ||
+                  (detailDocked &&
+                    (detailExpanded ||
+                      writingComment ||
+                      detailSheetAnimating ||
+                      detailBodyScrolling))
+                }
                 ninanMeal={ninanMeal}
                 onNinanMealChange={changeNinanMeal}
                 selectedStall={stallId}
@@ -913,22 +966,22 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
             )}
           </div>
           {stall && (
-            <DraggableDetailPanel docked={detailDocked}>
-            <aside
-              key={stall.id}
-              className={`detail-panel${communityEnabled ? ' detail-with-community' : ''}${detailDocked && detailExpanded ? ' is-expanded' : ''}${detailDocked && writingComment ? ' is-writing' : ''}${detailDocked && detailCollapsed ? ' is-collapsed' : ''}`}
-              style={detailDocked && !writingComment && typeof detailHeight === 'number' ? { height: `${detailHeight}px` } : undefined}
-              aria-label="窗口详情"
+            <DraggableDetailPanel
+              docked={detailDocked}
+              sheetPosition={detailPosition}
+              sheetLocked={detailDocked && writingComment}
+              sheetResetKey={stall.id}
+              onSheetPositionChange={setDetailPosition}
+              onSheetClose={() => setStallId(null)}
+              onSheetCoversHeaderChange={setDetailCoversHeader}
+              onSheetMotionChange={setDetailSheetAnimating}
             >
+            <aside key={stall.id} className={`detail-panel${communityEnabled ? ' detail-with-community' : ''}${detailDocked && detailExpanded ? ' is-expanded' : ''}${detailDocked && writingComment ? ' is-writing' : ''}`} aria-label="窗口详情">
               {detailDocked && !writingComment && (
                 <DetailSheetHandle
                   expanded={detailExpanded}
                   collapsed={detailCollapsed}
-                  onToggle={() => expandDetail(!detailExpanded)}
-                  onResize={(height) => {
-                    setDetailExpanded(false);
-                    setDetailHeight(height);
-                  }}
+                  onPositionChange={setDetailPosition}
                   onClose={() => setStallId(null)}
                 />
               )}
@@ -960,7 +1013,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     aria-pressed={activeDetailTab === 'profile'}
                     aria-controls="window-profile-section"
                     onClick={() => {
-                      if (detailCollapsed) expandDetail(false);
+                      if (detailCollapsed) setDetailPosition('default');
                       setActiveDetailTab('profile');
                       requestAnimationFrame(() => detailScroll.current?.scrollTo({ top: 0, behavior: 'smooth' }));
                     }}
@@ -971,7 +1024,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     aria-pressed={activeDetailTab === 'community'}
                     aria-controls="window-community-section"
                     onClick={() => {
-                      if (detailCollapsed) expandDetail(false);
+                      if (detailCollapsed) setDetailPosition('default');
                       setActiveDetailTab('community');
                       requestAnimationFrame(() => {
                         const body = detailScroll.current;
@@ -991,20 +1044,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
               <div
                 className="detail-unified-body"
                 ref={detailScroll}
-                onScroll={
-                  !communityEnabled
-                    ? undefined
-                    : () => {
-                        const container = detailScroll.current;
-                        const comm = communitySection.current;
-                        if (!container || !comm) return;
-                        const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
-                        const commTop = comm.getBoundingClientRect().top - container.getBoundingClientRect().top;
-                        const next = commTop <= 40 || (remaining < 1 && container.scrollTop > 0)
-                          ? 'community' : 'profile';
-                        setActiveDetailTab((prev) => (prev === next ? prev : next));
-                      }
-                }
+                onScroll={communityEnabled || detailDocked ? handleDetailBodyScroll : undefined}
               >
               <div id="window-profile-section">
                 <WindowProfile
@@ -1074,15 +1114,13 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
       )}
       <LoginGuide
         active={
-          view.level === 'campus' &&
-          !!data &&
           headerOpen &&
           !sessionLoading &&
           !account.user &&
           !accountView &&
           !showInfo &&
-          !stallId &&
-          !adminView
+          !adminView &&
+          !(detailDocked && (detailExpanded || detailCoversHeader || writingComment))
         }
         night={interfaceTheme === 'night'}
         onOpenLogin={() => setAccountView('login')}

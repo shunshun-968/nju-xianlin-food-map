@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sheetRelease } from '../src/lib/sheet-motion';
+import {
+  detailSheetMaxGlide,
+  detailSheetMetrics,
+  easeOutDecelerate,
+  sheetRelease,
+} from '../src/lib/sheet-motion';
 
 test('quick sheet releases glide in the finger direction with bounded distance', () => {
   for (const direction of [-1, 1]) {
@@ -59,4 +64,32 @@ test('sheet momentum stops at both limits and follows a recent direction reversa
     400,
   );
   assert(reversed.progress > 0.5);
+});
+
+test('mobile detail sheet metrics, deceleration easing, and proportional glide behave smoothly', () => {
+  const metrics = detailSheetMetrics(844);
+  assert.equal(metrics.fullHeight, 844);
+  assert.equal(metrics.minHeight, 96);
+  assert.equal(metrics.defaultHeight, Math.round(844 * 0.72));
+  assert.equal(metrics.travel, 844 - 96);
+  assert(metrics.defaultProgress > 0.25 && metrics.defaultProgress < 0.4);
+
+  assert.equal(easeOutDecelerate(0), 0);
+  assert.equal(easeOutDecelerate(0.5), 0.75);
+  assert.equal(easeOutDecelerate(1), 1);
+
+  const maxGlide = detailSheetMaxGlide(metrics.travel);
+  assert(maxGlide > 100 && maxGlide <= 180);
+  const glide = sheetRelease(
+    [
+      { position: 400, time: 0 },
+      { position: 320, time: 50 },
+    ],
+    { position: 290, time: 60 },
+    metrics.defaultProgress,
+    metrics.travel,
+    maxGlide,
+  );
+  assert(glide.progress < metrics.defaultProgress);
+  assert(glide.duration >= 80 && glide.duration <= 300);
 });

@@ -16,9 +16,11 @@ export function easeOutDecelerate(t: number) {
 }
 
 /** Compute mobile docked detail sheet vertical travel and initial progress. */
-export function detailSheetMetrics(viewportHeight: number) {
+export function detailSheetMetrics(viewportHeight: number, collapsedHeight?: number) {
   const fullHeight = Math.max(240, Math.round(viewportHeight));
-  const minHeight = Math.min(DETAIL_SHEET_MIN_HEIGHT, Math.round(fullHeight * 0.3));
+  const minHeight = collapsedHeight === undefined
+    ? Math.min(DETAIL_SHEET_MIN_HEIGHT, Math.round(fullHeight * 0.3))
+    : Math.min(collapsedHeight, fullHeight - 1);
   const defaultHeight = Math.max(minHeight, Math.round(fullHeight * DETAIL_SHEET_DEFAULT_RATIO));
   const travel = Math.max(1, fullHeight - minHeight);
   const defaultProgress = clampSheetProgress((fullHeight - defaultHeight) / travel);

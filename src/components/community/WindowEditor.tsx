@@ -328,10 +328,11 @@ export function WindowEditor({
                   className="xhs-editor-photo-preview"
                   type="button"
                   aria-label={`查看第 ${index + 1} 张图`}
-                  onClick={() =>
+                  onClick={(event) =>
                     openImageLightbox(
                       photoUrls.map((src) => ({ src, alt: '窗口实拍' })),
                       index,
+                      event.currentTarget,
                     )
                   }
                 >

@@ -1,26 +1,34 @@
+import type { DetailSheetPosition } from '../DraggableDetailPanel';
+
 export function DetailSheetHandle({
   expanded,
-  onChange,
+  collapsed,
+  onPositionChange,
+  onClose,
 }: {
   expanded: boolean;
-  onChange: (expanded: boolean) => void;
+  collapsed: boolean;
+  onPositionChange: (position: DetailSheetPosition) => void;
+  onClose: () => void;
 }) {
   return (
     <button
       type="button"
       className="detail-sheet-handle"
-      aria-label={expanded ? '收起全屏详情' : '展开全屏详情'}
-      aria-expanded={expanded}
+      aria-label={collapsed ? '展开窗口详情' : expanded ? '恢复窗口详情高度' : '拖动或展开窗口详情'}
+      aria-expanded={!collapsed}
       title="上下拖动调节高度，也可点击切换全屏"
       onClick={(event) => {
-        // Pointer taps and drags are handled smoothly by DraggableDetailPanel;
-        // keep keyboard activation (Enter / Space) working via detail === 0.
-        if (event.detail === 0) onChange(!expanded);
+        if (event.detail === 0) onPositionChange(expanded ? 'default' : 'expanded');
       }}
       onKeyDown={(event) => {
-        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (event.key === 'ArrowDown') {
           event.preventDefault();
-          onChange(event.key === 'ArrowUp');
+          if (collapsed) onClose();
+          else onPositionChange('collapsed');
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          onPositionChange('expanded');
         }
       }}
     >

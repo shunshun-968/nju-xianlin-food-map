@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants } from 'node:zlib';
 import { readCatalog, readHealth } from './catalog.mjs';
@@ -71,11 +71,18 @@ export function createApiHandler({ pool, origins, logError = console.error }) {
       const match = /^\/media\/windows\/([a-z0-9-]+\/[a-z0-9-]+\.webp)$/.exec(req.url);
       if (!match) return error(404, 'NOT_FOUND');
       try {
-        const image = await readFile(new URL(match[1], windowMediaDir));
+        const file = new URL(match[1], windowMediaDir);
+        const { size, mtimeMs } = await stat(file);
+        const etag = `W/"${size}-${mtimeMs}"`;
+        const tags = req.headers['if-none-match']?.split(',').map((tag) => tag.trim().replace(/^W\//, ''));
+        const unchanged = tags?.includes('*') || tags?.includes(etag.slice(2));
+        const image = req.method === 'HEAD' || unchanged ? undefined : await readFile(file);
         res.setHeader('Content-Type', 'image/webp');
-        res.setHeader('Content-Length', image.length);
+        res.setHeader('ETag', etag);
         res.setHeader('Cache-Control', 'public, max-age=3600');
-        return res.end(req.method === 'HEAD' ? undefined : image);
+        if (unchanged) return res.writeHead(304).end();
+        res.setHeader('Content-Length', size);
+        return res.end(image);
       } catch (cause) {
         if (cause.code === 'ENOENT') return error(404, 'NOT_FOUND');
         logError('Window photo request failed:', cause.code || 'unknown');

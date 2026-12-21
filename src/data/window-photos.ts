@@ -64,8 +64,6 @@ export function getStallPhotoKeys(
   }: { theme?: InterfaceTheme; meal?: NinanMealMode } = {},
 ): string[] {
   const isNinanHut = stallId === ninanHutStall.id;
-  if (isNinanHut && meal === 'dinner') return [...ninanHutPhotos.dinner];
-
   const seen = new Set<string>();
   const result: string[] = [];
   const add = (key: string | null | undefined) => {
@@ -79,14 +77,14 @@ export function getStallPhotoKeys(
   if (photoKeys) {
     for (const key of photoKeys) add(key);
   }
-  if (!isNinanHut) {
-    const mapped =
-      stallId === southGateCartStall.id
-        ? southGateCartPhotos[theme]
+  const mapped =
+    stallId === southGateCartStall.id
+      ? southGateCartPhotos[theme]
+      : isNinanHut
+        ? undefined
         : STALL_WINDOW_PHOTOS[stallId];
-    if (mapped) {
-      for (const key of mapped) add(key);
-    }
+  if (mapped) {
+    for (const key of mapped) add(key);
   }
   add(photoKey);
   return result;

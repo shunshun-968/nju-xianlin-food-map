@@ -52,7 +52,11 @@ docker compose --profile demo run --rm seed
 
 以下配置由 Docker/Nginx 与 Node API 执行。当前 GitHub Pages 构建使用 `VITE_DATA_SOURCE=mock`，不会运行这两个服务，因此修改这些文件不会改变现有 Pages 站点的传输线路或响应头。
 
-Docker 构建在 Vite 输出后运行 `node scripts/precompress.mjs dist`，为大于 1 KB 且确实能缩小的 HTML、JavaScript、CSS、JSON、SVG 和 WASM 生成无损 `.gz` 副本。原文件、图片与模型内容不变。Nginx 按客户端 `Accept-Encoding` 协商发送预压缩文件；没有副本时动态 gzip，响应包含 `Vary: Accept-Encoding`。此项减少首次访问的传输字节，不要求浏览器已有缓存。[Nginx 预压缩说明](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html)
+Docker 构建在 Vite 输出后运行 `node scripts/precompress.mjs dist`，为大于 1 KB 且确实能缩小的 HTML、JavaScript、CSS、JSON、SVG 和 WASM 生成无损 `.gz` 副本。Nginx 按客户端 `Accept-Encoding` 协商发送预压缩文件。没有副本时动态 gzip，响应包含 `Vary: Accept-Encoding`。[Nginx 预压缩说明](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html)
+
+- 地图在构建时分块和压缩，保留外围道路的原始绘制路径。电脑和手机都按当前视野读取图块，访问过的同内容分块可从缓存复用。
+- 第十食堂与教工食堂外观的静态合批网格在构建时生成，只合并属性逐字节相同的顶点。Web 镜像用带内容哈希的 URL 提供压缩资源，浏览器继续使用原有材质、日夜光照与入口拾取。加载失败回退到浏览器合批。各楼层模型和贴图仍分别按进入的楼层加载。
+- 详情轮播进入可见范围时读取当前和相邻照片。轮播、大图和下载使用同一原图 URL，浏览器复用图片缓存，过期时用 ETag 重验证。用户上传文件及其存储卷沿用原流程。
 
 带哈希的 `/assets/` 和地图分块使用一年不可变缓存；HTML、地图目录及其他未版本化文件使用 `no-cache` 重验证。缺失的静态资源直接返回 404，不回退成 HTML。API 与公开媒体保留各自的缓存策略；API 连接通过上游 keepalive 复用。所有路径继续继承原有安全响应头。
 

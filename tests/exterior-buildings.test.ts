@@ -2,12 +2,76 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { catalog } from '../src/data/catalog';
+import { packExactGeometry } from '../scripts/prepare-exterior-model.mjs';
+import { createBuilding } from '../src/models/exteriors/tenth-building.js';
+import type { PreparedTenthBatches } from '../src/models/exteriors/tenth-building.js';
 import {
   exteriorBuildings,
   exteriorFrame,
   loadExteriorModel,
   pickExteriorFloor,
 } from '../src/data/exterior-buildings';
+
+test('prepared tenth exterior preserves every ordered triangle attribute, framing and door picking', () => {
+  const createCanvas = () =>
+    ({ getContext: () => ({ fillRect() {}, fillText() {} }) }) as unknown as HTMLCanvasElement;
+  const batches: PreparedTenthBatches = {};
+  const originalBatches: Record<string, THREE.BufferGeometry[]> = {};
+  const original = createBuilding({
+    createCanvas,
+    captureBatch(layer, index, count, geometry) {
+      (batches[layer] ??= [])[index] = { count, geometry: packExactGeometry(geometry) };
+      (originalBatches[layer] ??= [])[index] = geometry;
+    },
+  });
+  let verified = 0;
+  const restored = createBuilding({
+    createCanvas,
+    preparedBatches: batches,
+    captureBatch(layer, index, _count, geometry) {
+      assert.ok(geometry.index, 'the prepared geometry was actually used');
+      const expanded = geometry.toNonIndexed();
+      for (const [name, source] of Object.entries(originalBatches[layer][index].attributes)) {
+        const bytes = (array: ArrayBufferView) =>
+          Buffer.from(array.buffer, array.byteOffset, array.byteLength);
+        assert.ok(
+          bytes(expanded.getAttribute(name).array).equals(bytes(source.array)),
+          `${layer}/${index}/${name}`,
+        );
+      }
+      expanded.dispose();
+      verified++;
+    },
+  });
+  try {
+    assert.equal(verified, 23);
+    const withLighting = (model: typeof original) => ({ ...model, setNight() {} });
+    assert.deepEqual(
+      exteriorFrame(withLighting(restored), 'v-10'),
+      exteriorFrame(withLighting(original), 'v-10'),
+    );
+    assert.deepEqual(restored.entrances, original.entrances);
+    for (const model of [original, restored]) {
+      for (const mesh of model.entryMeshes) {
+        mesh.userData.kind = 'floor';
+        mesh.userData.id = exteriorBuildings['v-10'].floors[mesh.userData.entryId];
+      }
+      for (const entrance of model.entrances) {
+        const ray = new THREE.Raycaster(
+          entrance.camera,
+          entrance.position.clone().sub(entrance.camera).normalize(),
+        );
+        assert.equal(
+          pickExteriorFloor(withLighting(model), ray),
+          exteriorBuildings['v-10'].floors[entrance.id],
+        );
+      }
+    }
+  } finally {
+    original.dispose();
+    restored.dispose();
+  }
+});
 
 function renderedResources(group: THREE.Group) {
   const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();

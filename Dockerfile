@@ -11,7 +11,9 @@ ARG VITE_DATA_SOURCE=api
 ARG VITE_API_URL=/backend
 ARG VITE_MEDIA_BASE_URL=/media
 ENV VITE_BASE_PATH=$VITE_BASE_PATH VITE_DATA_SOURCE=$VITE_DATA_SOURCE VITE_API_URL=$VITE_API_URL VITE_MEDIA_BASE_URL=$VITE_MEDIA_BASE_URL
-RUN npm run build && node scripts/precompress.mjs dist
+RUN VITE_TENTH_BATCHES="$(node scripts/prepare-exterior-model.mjs public/models/prepared)" && \
+    VITE_TENTH_BATCHES="$VITE_TENTH_BATCHES" npm run build && \
+    node scripts/precompress.mjs dist
 
 FROM ${NODE_BASE} AS api
 WORKDIR /app

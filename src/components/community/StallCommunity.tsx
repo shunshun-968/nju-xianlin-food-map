@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { change, request, type Account, type Content } from '../../services/community';
 import { UiIcon } from '../UiIcon';
 import { CommentPhotos } from './CommentPhotos';
@@ -115,6 +116,7 @@ export function StallCommunity({
   account,
   mobile,
   writing,
+  composerHost,
   onWritingChange,
   onLogin,
   onFavorite,
@@ -128,6 +130,7 @@ export function StallCommunity({
   account: Account;
   mobile: boolean;
   writing: boolean;
+  composerHost: HTMLElement | null;
   onWritingChange: (writing: boolean) => void;
   onLogin: () => void;
   onFavorite: () => void;
@@ -435,7 +438,8 @@ export function StallCommunity({
         />
       </div>
 
-      {!commentId && (
+      {(mobile || !commentId) && (
+        <CommentComposerPortal host={composerHost}>
         <form className="xhs-bottom-composer" onSubmit={sendComment}>
           {(showPhotoTray || photos.length > 0) && (
             <div className="xhs-photo-tray" ref={photoTrayRef}>
@@ -543,7 +547,12 @@ export function StallCommunity({
             )}
           </div>
         </form>
+        </CommentComposerPortal>
       )}
     </section>
   );
+}
+
+function CommentComposerPortal({ host, children }: { host: HTMLElement | null; children: ReactNode }) {
+  return host ? createPortal(children, host) : children;
 }

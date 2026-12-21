@@ -12,6 +12,8 @@ import {
 } from '../lib/sheet-motion';
 import './draggable-detail-panel.css';
 
+export type DetailSheetPosition = 'default' | 'expanded' | 'collapsed';
+
 type Position = { x: number; y: number };
 type Size = { width: number; height: number };
 type Drag = Position & { pointerId: number; clientX: number; clientY: number };
@@ -42,23 +44,35 @@ type SheetGesture = {
 const MIN_WIDTH = 340;
 const MIN_HEIGHT = 360;
 
+function getSheetMetrics(panel: HTMLElement | null) {
+  const viewportHeight = window.visualViewport?.height || window.innerHeight || 740;
+  const tabs = panel?.querySelector('.detail-section-nav');
+  const collapsedHeight = panel && tabs
+    ? Math.ceil(tabs.getBoundingClientRect().bottom - panel.getBoundingClientRect().top
+      + (parseFloat(getComputedStyle(panel).paddingBottom) || 0))
+    : undefined;
+  return detailSheetMetrics(viewportHeight, collapsedHeight);
+}
+
 /** Position the outer shell so the card can keep its own entrance animation. */
 export function DraggableDetailPanel({
   children,
   docked = false,
-  sheetExpanded = false,
+  sheetPosition = 'default',
   sheetLocked = false,
   sheetResetKey,
-  onSheetExpandedChange,
+  onSheetPositionChange,
+  onSheetClose,
   onSheetCoversHeaderChange,
   onSheetMotionChange,
 }: {
   children: ReactNode;
   docked?: boolean;
-  sheetExpanded?: boolean;
+  sheetPosition?: DetailSheetPosition;
   sheetLocked?: boolean;
   sheetResetKey?: string;
-  onSheetExpandedChange?: (expanded: boolean) => void;
+  onSheetPositionChange?: (position: DetailSheetPosition) => void;
+  onSheetClose?: () => void;
   onSheetCoversHeaderChange?: (covers: boolean) => void;
   onSheetMotionChange?: (moving: boolean) => void;
 }) {
@@ -81,22 +95,21 @@ export function DraggableDetailPanel({
   const sheetRafRef = useRef<number | null>(null);
   const sheetMaxLiftRef = useRef(0);
   const sheetMotionNotifiedRef = useRef(false);
-  const sheetExpandedRef = useRef(sheetExpanded);
+  const sheetPositionRef = useRef(sheetPosition);
+  const sheetBeforeLockRef = useRef<number | null>(null);
   const sheetCoversRef = useRef(false);
   const sheetCustomHeightRef = useRef(false);
   const sheetCallbacksRef = useRef({
-    onSheetExpandedChange,
+    onSheetPositionChange,
     onSheetCoversHeaderChange,
     onSheetMotionChange,
   });
   sheetCallbacksRef.current = {
-    onSheetExpandedChange,
+    onSheetPositionChange,
     onSheetCoversHeaderChange,
     onSheetMotionChange,
   };
 
-  const getViewportHeight = () =>
-    window.visualViewport?.height || window.innerHeight || 740;
   const getPanel = () =>
     anchor.current?.querySelector<HTMLElement>(':scope > .detail-panel') ?? null;
   const getComposer = () =>
@@ -161,36 +174,39 @@ export function DraggableDetailPanel({
   );
 
   const commitSheetSettled = useCallback(
-    (progress: number, fullHeight: number, travel: number, customHeight = true) => {
+    (progress: number, fullHeight: number, travel: number, locked = false) => {
       cancelSheetFrame();
       const clamped = clampSheetProgress(progress);
-      sheetProgressRef.current = clamped;
+      const expanded = clamped <= DETAIL_SHEET_EXPANDED_PROGRESS;
+      const collapsed = !locked && (1 - clamped) * travel <= 4;
+      const position = collapsed ? 'collapsed' : expanded ? 'expanded' : 'default';
+      const coversHeader = clamped <= DETAIL_SHEET_COVERS_HEADER_PROGRESS;
+
+      sheetProgressRef.current = collapsed ? 1 : expanded ? 0 : clamped;
       sheetModeRef.current = 'settled';
       sheetGestureRef.current = null;
-
-      const expanded = clamped <= DETAIL_SHEET_EXPANDED_PROGRESS;
-      const coversHeader = clamped <= DETAIL_SHEET_COVERS_HEADER_PROGRESS;
-      sheetCustomHeightRef.current = customHeight && !expanded;
+      sheetCustomHeightRef.current = position === 'default';
 
       const panel = getPanel();
       const composer = getComposer();
       const feedPane = getFeedPane();
       anchor.current?.classList.remove('is-sheet-moving');
+      anchor.current?.classList.toggle('is-sheet-collapsed', collapsed);
       if (feedPane) feedPane.style.removeProperty('padding-bottom');
       if (composer) composer.style.removeProperty('transform');
       if (panel) {
         panel.style.removeProperty('transform');
         panel.style.removeProperty('transition');
-        if (expanded || !customHeight) {
+        if (!sheetCustomHeightRef.current) {
           panel.style.removeProperty('height');
         } else {
           panel.style.height = `${Math.round(fullHeight - clamped * travel)}px`;
         }
       }
 
-      if (expanded !== sheetExpandedRef.current) {
-        sheetExpandedRef.current = expanded;
-        sheetCallbacksRef.current.onSheetExpandedChange?.(expanded);
+      if (!locked && position !== sheetPositionRef.current) {
+        sheetPositionRef.current = position;
+        sheetCallbacksRef.current.onSheetPositionChange?.(position);
       }
       if (coversHeader !== sheetCoversRef.current) {
         sheetCoversRef.current = coversHeader;
@@ -208,7 +224,7 @@ export function DraggableDetailPanel({
       const target = clampSheetProgress(targetProgress);
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (reducedMotion || durationMs <= 0 || Math.abs(target - startProgress) * travel < 1.5) {
-        commitSheetSettled(target, fullHeight, travel, true);
+        commitSheetSettled(target, fullHeight, travel);
         return;
       }
 
@@ -226,7 +242,7 @@ export function DraggableDetailPanel({
           sheetRafRef.current = requestAnimationFrame(step);
         } else {
           sheetRafRef.current = null;
-          commitSheetSettled(target, fullHeight, travel, true);
+          commitSheetSettled(target, fullHeight, travel);
         }
       };
 
@@ -274,12 +290,13 @@ export function DraggableDetailPanel({
 
   // Reset mobile sheet geometry when switching stalls or toggling docked mode.
   useLayoutEffect(() => {
+    sheetBeforeLockRef.current = null;
     if (!docked) {
       cancelSheetFrame();
       sheetModeRef.current = 'settled';
       sheetGestureRef.current = null;
       sheetCustomHeightRef.current = false;
-      anchor.current?.classList.remove('is-sheet-moving');
+      anchor.current?.classList.remove('is-sheet-moving', 'is-sheet-collapsed');
       const panel = getPanel();
       const composer = getComposer();
       const feedPane = getFeedPane();
@@ -298,13 +315,15 @@ export function DraggableDetailPanel({
       return;
     }
 
-    const metrics = detailSheetMetrics(getViewportHeight());
+    const metrics = getSheetMetrics(getPanel());
     cancelSheetFrame();
     sheetModeRef.current = 'settled';
     sheetGestureRef.current = null;
     sheetCustomHeightRef.current = false;
-    sheetProgressRef.current = sheetLocked || sheetExpanded ? 0 : metrics.defaultProgress;
-    sheetExpandedRef.current = sheetLocked || sheetExpanded;
+    const collapsed = sheetPosition === 'collapsed';
+    sheetProgressRef.current = collapsed ? 1 : sheetPosition === 'expanded' ? 0 : metrics.defaultProgress;
+    sheetPositionRef.current = sheetPosition;
+    anchor.current?.classList.toggle('is-sheet-collapsed', collapsed);
     const covers = sheetProgressRef.current <= DETAIL_SHEET_COVERS_HEADER_PROGRESS;
     if (covers !== sheetCoversRef.current) {
       sheetCoversRef.current = covers;
@@ -324,20 +343,25 @@ export function DraggableDetailPanel({
     notifySheetMotion(false);
   }, [docked, sheetResetKey, cancelSheetFrame, notifySheetMotion]);
 
-  // Sync external `sheetLocked` (writing comment) and `sheetExpanded` changes (Escape / keyboard).
   useLayoutEffect(() => {
     if (!docked) return;
-    const metrics = detailSheetMetrics(getViewportHeight());
+    const metrics = getSheetMetrics(getPanel());
     if (sheetLocked) {
-      commitSheetSettled(0, metrics.fullHeight, metrics.travel, false);
+      sheetBeforeLockRef.current ??= sheetProgressRef.current;
+      commitSheetSettled(0, metrics.fullHeight, metrics.travel, true);
       return;
     }
-    if (sheetExpanded !== sheetExpandedRef.current) {
-      sheetExpandedRef.current = sheetExpanded;
-      const target = sheetExpanded ? 0 : metrics.defaultProgress;
+    const beforeLock = sheetBeforeLockRef.current;
+    sheetBeforeLockRef.current = null;
+    if (sheetPosition !== sheetPositionRef.current) {
+      sheetPositionRef.current = sheetPosition;
+      const target = sheetPosition === 'collapsed' ? 1
+        : sheetPosition === 'expanded' ? 0 : metrics.defaultProgress;
       glideSheetTo(target, 220, metrics.fullHeight, metrics.travel);
+    } else if (beforeLock !== null) {
+      commitSheetSettled(beforeLock, metrics.fullHeight, metrics.travel);
     }
-  }, [docked, sheetExpanded, sheetLocked, commitSheetSettled, glideSheetTo]);
+  }, [docked, sheetPosition, sheetLocked, commitSheetSettled, glideSheetTo]);
 
   useEffect(() => {
     return () => {
@@ -366,7 +390,7 @@ export function DraggableDetailPanel({
         ) {
           const panel = getPanel();
           if (panel) {
-            const metrics = detailSheetMetrics(viewport.height);
+            const metrics = getSheetMetrics(panel);
             panel.style.height = `${Math.round(metrics.fullHeight - sheetProgressRef.current * metrics.travel)}px`;
           }
         }
@@ -482,7 +506,7 @@ export function DraggableDetailPanel({
       if (!onHandle && !onTopBar) return;
       if (!onHandle && target.closest('button, a, input, select, textarea')) return;
 
-      const metrics = detailSheetMetrics(getViewportHeight());
+      const metrics = getSheetMetrics(getPanel());
       const wasGliding = sheetModeRef.current === 'gliding';
       if (wasGliding) {
         cancelSheetFrame();
@@ -567,24 +591,29 @@ export function DraggableDetailPanel({
 
       if (event.type !== 'pointerup') {
         if (sheetModeRef.current !== 'settled') {
-          commitSheetSettled(sheetProgressRef.current, g.fullHeight, g.travel, true);
+          commitSheetSettled(sheetProgressRef.current, g.fullHeight, g.travel);
         }
         return;
       }
 
       if (!g.moved) {
         if (g.startedOnHandle) {
-          const metrics = detailSheetMetrics(g.fullHeight);
+          const metrics = getSheetMetrics(getPanel());
           const tapTarget = sheetProgressRef.current <= 0.08 ? metrics.defaultProgress : 0;
           glideSheetTo(tapTarget, 220, g.fullHeight, g.travel);
         } else if (sheetModeRef.current !== 'settled') {
-          commitSheetSettled(sheetProgressRef.current, g.fullHeight, g.travel, true);
+          commitSheetSettled(sheetProgressRef.current, g.fullHeight, g.travel);
         }
         return;
       }
 
       cancelSheetFrame();
-      const next = clampSheetProgress(g.startProgress + (event.clientY - g.originY) / g.travel);
+      const releaseProgress = g.startProgress + (event.clientY - g.originY) / g.travel;
+      if (g.startedOnHandle && (releaseProgress - 1) * g.travel > 30) {
+        onSheetClose?.();
+        return;
+      }
+      const next = clampSheetProgress(releaseProgress);
       sheetProgressRef.current = next;
       applyGpuOffset(next * g.travel, g.maxComposerLift);
 
@@ -601,7 +630,7 @@ export function DraggableDetailPanel({
       if (motion.duration > 0) {
         glideSheetTo(motion.progress, motion.duration, g.fullHeight, g.travel);
       } else {
-        commitSheetSettled(motion.progress, g.fullHeight, g.travel, true);
+        commitSheetSettled(motion.progress, g.fullHeight, g.travel);
       }
       return;
     }

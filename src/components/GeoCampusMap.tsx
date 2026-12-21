@@ -51,7 +51,6 @@ type Props = {
   onExplore?: () => void;
   // The UI keeps its mobile presentation; both devices use the approved OSM data.
   legacyMobile?: boolean;
-  backgroundPaused?: boolean;
   nightMode?: boolean;
 };
 function landFill(feature: MapFeature, inside = true) {
@@ -96,7 +95,6 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
     onExplore,
     nightMode = false,
     legacyMobile = false,
-    backgroundPaused = false,
   },
   ref,
 ) {
@@ -141,16 +139,12 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
     outerError,
     unlocked,
     priorityReady,
-    prefetched,
     activeBounds,
     retry,
   } = useCampusData({
     transform,
     viewport: size.current,
     priorityBounds,
-    isInteracting: () => pointers.current.size > 0 || settleTimer.current !== null,
-    prefetchSurroundings: !legacyMobile,
-    backgroundPaused,
     deferSurroundings: !artwork.settled,
   });
   const [paintedTheme, setPaintedTheme] = useState<boolean | null>(null);
@@ -628,7 +622,6 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
       data-artwork-ready={artwork.readyIds.size}
       aria-busy={campusLoading || undefined}
       data-periphery-unlocked={unlocked}
-      data-periphery-cached={prefetched}
       data-camera-mode={overview.current ? 'overview' : 'exploring'}
     >
       {campusLoading && !error && (

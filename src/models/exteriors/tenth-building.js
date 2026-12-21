@@ -6,8 +6,30 @@ const UP = new THREE.Vector3(0, 1, 0);
 const SONG = '"STZhongsong", "SimSun", "Songti SC", serif';
 const KAI = '"KaiTi", "STKaiti", "Kaiti SC", serif';
 
+function decodeAttribute(attribute) {
+  const binary = atob(attribute.array);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return { ...attribute, array: bytes.buffer };
+}
+
+function loadPreparedGeometry({ data }) {
+  return new THREE.BufferGeometryLoader().parse({
+    data: {
+      index: decodeAttribute(data.index),
+      attributes: Object.fromEntries(
+        Object.entries(data.attributes).map(([name, attribute]) => [name, decodeAttribute(attribute)]),
+      ),
+    },
+  });
+}
+
 /** Tenth / faculty dining complex. Schematic metres, +X east, -Z north. */
-export function createBuilding() {
+export function createBuilding({
+  preparedBatches,
+  captureBatch,
+  createCanvas = () => document.createElement("canvas"),
+} = {}) {
   const group = new THREE.Group();
   group.name = "tenth-faculty-exterior";
   const shell = new THREE.Group();
@@ -95,7 +117,7 @@ export function createBuilding() {
     return o;
   }
   function pattern(base, seam, tw, th) {
-    const canvas = document.createElement("canvas");
+    const canvas = createCanvas();
     canvas.width = canvas.height = 256;
     const c = canvas.getContext("2d");
     c.fillStyle = base;
@@ -485,6 +507,7 @@ export function createBuilding() {
   const signFactory = createSignFactory({
     tiledBacking() {},
     registerTexture: (t) => textures.add(t),
+    createCanvas,
   });
   function sign(
     parent,
@@ -892,18 +915,34 @@ export function createBuilding() {
       list.push(o);
       buckets.set(o.material, list);
     });
+    let index = 0;
     for (const [m, items] of buckets) {
       if (items.length < 3) continue;
-      const pieces = items.map((o) => {
-        const geo = o.geometry.index
-          ? o.geometry.toNonIndexed()
-          : o.geometry.clone();
-        geo.applyMatrix4(inv.clone().multiply(o.matrixWorld));
-        return geo;
-      });
-      const combined = mergeGeometries(pieces, false);
-      pieces.forEach((g) => g.dispose());
+      const slot = index++;
+      const saved = preparedBatches?.[parent.name]?.[slot];
+      let combined;
+      if (saved?.count === items.length && saved.geometry?.data?.attributes?.position) {
+        try {
+          combined = loadPreparedGeometry(saved.geometry);
+          if (!combined.getAttribute("position").count) {
+            combined.dispose();
+            combined = undefined;
+          }
+        } catch {
+          // A missing or incompatible batch falls back to the live geometry.
+        }
+      }
+      if (!combined) {
+        const pieces = items.map((o) => {
+          const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+          geo.applyMatrix4(inv.clone().multiply(o.matrixWorld));
+          return geo;
+        });
+        combined = mergeGeometries(pieces, false);
+        pieces.forEach((g) => g.dispose());
+      }
       if (!combined) continue;
+      captureBatch?.(parent.name, slot, items.length, combined);
       mesh(parent, combined, m).name = "batched-tenth-architecture";
       items.forEach((o) => o.removeFromParent());
     }

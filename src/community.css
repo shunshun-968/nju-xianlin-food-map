@@ -88,7 +88,12 @@
   margin: 12px 0 0;
   color: var(--muted);
   font-size: 12px;
-  text-wrap: balance;
+  container-type: inline-size;
+}
+.login-privacy > span {
+  display: block;
+  font-size: min(12px, 6cqi);
+  white-space: nowrap;
 }
 .xhs-campus-account {
   margin: 6px 0 0;
@@ -754,6 +759,7 @@
   }
   .app.floating-shell .detail-panel-anchor.is-docked > .detail-panel.detail-with-community {
     height: calc(var(--detail-viewport-height, 100dvh) * 0.72);
+    max-height: var(--detail-viewport-height, 100dvh);
     padding: 0 0 env(safe-area-inset-bottom);
     border-width: 1px 0 0;
     border-radius: 18px 18px 0 0;
@@ -845,7 +851,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     padding-inline: 16px;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
   }
   .is-docked .community-feed-title {
     margin-top: 10px;
@@ -1738,6 +1744,15 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+.xhs-fav-action-label {
+  display: inline-flex;
+  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+}
+.foodmap-dialog .xhs-fav-go svg {
+  flex-shrink: 0;
 }
 .foodmap-dialog .xhs-fav-go {
   min-height: 28px;
@@ -2637,9 +2652,16 @@
   }
   .foodmap-dialog .xhs-fav-go,
   .foodmap-dialog .xhs-fav-footer .xhs-text-btn {
-    min-height: 24px;
-    padding: 2px 7px;
+    min-height: 36px;
+    padding: 3px 5px;
     font-size: 10.5px;
+  }
+  .xhs-fav-footer {
+    gap: 4px;
+  }
+  .xhs-fav-action-label {
+    display: inline-flex;
+    flex-direction: column;
   }
 
   /* Unified single-scroll mobile detail sheet */
@@ -2652,7 +2674,7 @@
     scroll-behavior: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
+    touch-action: pan-y pinch-zoom;
   }
   .is-docked .detail-unified-body > #window-profile-section {
     flex: 0 0 auto;
@@ -2676,13 +2698,42 @@
     overflow: visible;
     padding: 8px 16px 14px;
   }
-  .is-docked .xhs-bottom-composer {
-    position: sticky;
-    bottom: 0;
-    z-index: 3;
-    margin-top: auto;
-    padding-inline: 12px;
-    padding-bottom: max(4px, env(safe-area-inset-bottom));
+  .app.floating-shell .detail-panel-anchor.is-docked.is-sheet-collapsed:not(.is-sheet-moving)
+    > .detail-panel.detail-with-community {
+    height: auto;
+  }
+  .is-docked.is-sheet-collapsed:not(.is-sheet-moving)
+    .detail-panel > :is(.detail-unified-body, .detail-docked-composer) {
+    display: none;
+  }
+  .is-docked .stall-community.detail-docked-composer {
+    flex: none;
+    height: auto;
+  }
+  .is-docked .detail-docked-composer .xhs-bottom-composer {
+    padding-inline: 10px;
+  }
+  .is-docked .detail-docked-composer .xhs-bottom-bar {
+    gap: 4px;
+    padding: 5px 0 3px;
+  }
+  .is-docked .xhs-bottom-actions {
+    flex: none;
+    gap: 1px;
+  }
+  .is-docked .stall-community .xhs-bar-action {
+    min-height: 44px;
+    padding: 2px 4px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .is-docked .xhs-bar-action > svg {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .is-docked .xhs-photo-tray {
+    max-height: min(160px, calc(var(--detail-viewport-height, 100dvh) * 0.28));
   }
   .is-docked .xhs-comment-body {
     font-size: 13.5px;
@@ -2738,7 +2789,7 @@
     height: 16px;
   }
   .is-docked .stall-community .xhs-input-pill input {
-    font-size: 12px;
+    font-size: 16px;
     line-height: 1.2;
     padding: 2px 2px !important;
   }
@@ -2869,7 +2920,7 @@
   scroll-behavior: smooth;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
 }
 .window-carousel-track::-webkit-scrollbar {
   display: none;
@@ -3067,6 +3118,8 @@
   border: 0;
   background: transparent;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
 }
 .xhs-lightbox::backdrop {
   background: rgba(18, 16, 22, 0.56);
@@ -3083,7 +3136,7 @@
   user-select: none;
 }
 .xhs-lightbox-close {
-  position: fixed;
+  position: absolute;
   top: 20px;
   left: 20px;
   z-index: 10;
@@ -3122,8 +3175,11 @@
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
+.xhs-lightbox-shell.is-pinching .xhs-lightbox-img {
+  transition: none;
+}
 .xhs-lightbox-toolbar {
-  position: fixed;
+  position: absolute;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
@@ -3132,6 +3188,7 @@
   align-items: center;
   gap: 6px;
   height: 44px;
+  max-width: calc(100% - 12px);
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
@@ -3188,17 +3245,21 @@
   }
   .xhs-lightbox-toolbar {
     bottom: 18px;
-    height: 40px;
-    padding: 0 10px;
+    width: max-content;
+    height: auto;
+    min-height: 40px;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 3px 6px;
     gap: 2px;
   }
   .xhs-lb-btn {
-    width: 30px;
+    width: 27px;
     height: 30px;
   }
   .xhs-lb-counter,
   .xhs-lb-zoom {
-    min-width: 32px;
+    min-width: 25px;
     font-size: 12px;
   }
 }

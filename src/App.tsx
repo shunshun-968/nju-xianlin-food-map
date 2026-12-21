@@ -6,8 +6,7 @@ import { CampusMap } from './components/CampusMap';
 import { UiIcon } from './components/UiIcon';
 import { CompassRose } from './components/CompassRose';
 import { FloatingSidebar } from './components/FloatingSidebar';
-import { DraggableDetailPanel } from './components/DraggableDetailPanel';
-import { AboutLetter } from './components/AboutLetter';
+import { DraggableDetailPanel, type DetailSheetPosition } from './components/DraggableDetailPanel';
 import { LoginGuide } from './components/LoginGuide';
 import { LoadingProgress } from './components/LoadingProgress';
 import { southGateCartStall } from './data/south-gate-cart';
@@ -28,7 +27,6 @@ import { AccountPanel, useAccount, type AccountView } from './components/communi
 import { DetailSheetHandle } from './components/community/DetailSheetHandle';
 import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { prepareCommentDraft } from './components/community/photo-draft';
-import { StallCommunity } from './components/community/StallCommunity';
 import { WindowProfile } from './components/community/WindowProfile';
 import { SearchResultCard } from './components/SearchResultCard';
 import { searchFoodCatalog } from './lib/food-search';
@@ -55,6 +53,8 @@ function readVisitorId(): string {
 // 校园地图是二维页面；进入建筑时才下载 Three.js 和三维场景。
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
 const AdminPanel = lazy(() => import('./components/community/AdminPanel').then((module) => ({ default: module.AdminPanel })));
+const AboutLetter = lazy(() => import('./components/AboutLetter').then((module) => ({ default: module.AboutLetter })));
+const StallCommunity = lazy(() => import('./components/community/StallCommunity').then((module) => ({ default: module.StallCommunity })));
 
 export default function App({ initialLoginError = '' }: { initialLoginError?: string }) {
   const [interfaceTheme, setInterfaceTheme] = useInterfaceTheme();
@@ -145,7 +145,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   const [showMapLabels, setShowMapLabels] = useState(true);
   const scene = useRef<SceneHandle>(null);
   const search = useRef<HTMLInputElement>(null);
-  const aboutDialog = useRef<HTMLElement>(null);
+  const [aboutDialog, setAboutDialog] = useState<HTMLElement | null>(null);
   const header = useRef<HTMLElement>(null);
   const mapArea = useRef<HTMLElement>(null);
   useModelOverlayLayout(mapArea);
@@ -156,7 +156,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     setHeaderOpen(false);
   }, []);
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
-  const [detailExpanded, setDetailExpanded] = useState(false);
+  const [detailPosition, setDetailPosition] = useState<DetailSheetPosition>('default');
+  const [composerHost, setComposerHost] = useState<HTMLDivElement | null>(null);
+  const mapPickedAt = useRef(-Infinity);
+  const detailExpanded = detailPosition === 'expanded';
+  const detailCollapsed = detailPosition === 'collapsed';
   const [detailCoversHeader, setDetailCoversHeader] = useState(false);
   const [detailSheetAnimating, setDetailSheetAnimating] = useState(false);
   const [detailBodyScrolling, setDetailBodyScrolling] = useState(false);
@@ -182,7 +186,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   }, []);
   useEffect(() => clearDetailScrollMotion, [clearDetailScrollMotion]);
   useEffect(() => {
-    setDetailExpanded(false);
+    setDetailPosition('default');
     setDetailCoversHeader(false);
     setDetailSheetAnimating(false);
     setWritingComment(false);
@@ -293,10 +297,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
       if (event.key === 'Escape') {
         // One press dismisses only the topmost surface; held keys must not skip levels.
         if (event.repeat || event.isComposing || event.defaultPrevented) return;
+        if (event.target instanceof HTMLElement && event.target.closest('dialog[open]')) return;
         event.preventDefault();
         if (showInfo) setShowInfo(false);
         else if (detailDocked && writingComment) setWritingComment(false);
-        else if (detailDocked && detailExpanded) setDetailExpanded(false);
+        else if (detailDocked && detailExpanded) setDetailPosition('default');
         else if (stallId) setStallId(null);
         else if (view.level === 'floor') navigate({ level: 'building', venueId: view.venueId });
         else if (view.level === 'building') navigate({ level: 'campus' });
@@ -317,9 +322,9 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     return () => window.removeEventListener('keydown', keydown);
   }, [showInfo, stallId, view, navigate, detailDocked, detailExpanded, writingComment]);
   useEffect(() => {
-    if (!showInfo || !aboutDialog.current) return;
+    if (!aboutDialog) return;
     const previous = document.activeElement;
-    const dialog = aboutDialog.current;
+    const dialog = aboutDialog;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialog.tabIndex = -1;
@@ -351,7 +356,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         : document.querySelector<HTMLElement>('.header-nav .about');
       returnTarget?.focus({ preventScroll: true });
     };
-  }, [showInfo]);
+  }, [aboutDialog]);
   useEffect(() => {
     const controller = new AbortController();
     catalogRepository
@@ -376,7 +381,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         const floor = data.floors.find((f) => f.id === id);
         if (floor) navigate({ level: 'floor', venueId: floor.venueId, floorId: id });
       }
-      if (kind === 'stall') setStallId(id);
+      if (kind === 'stall') {
+        // Keep the follow-up tap on a newly covered map position from opening a photo.
+        mapPickedAt.current = performance.now();
+        setStallId(id);
+      }
     },
     [data, navigate],
   );
@@ -1007,7 +1016,6 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 onHighlightVenue={highlightVenue}
                 onExplore={mobile ? undefined : exploreMap}
                 legacyMobile={mobile}
-                backgroundPaused={showInfo}
               />
             ) : (
               <Suspense fallback={<LoadingProgress kind="model" progress={0.06} className="loading model-loading" />}>
@@ -1112,16 +1120,22 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           {stall && (
             <DraggableDetailPanel
               docked={detailDocked}
-              sheetExpanded={detailExpanded}
+              sheetPosition={detailPosition}
               sheetLocked={detailDocked && writingComment}
               sheetResetKey={stall.id}
-              onSheetExpandedChange={setDetailExpanded}
+              onSheetPositionChange={setDetailPosition}
+              onSheetClose={() => setStallId(null)}
               onSheetCoversHeaderChange={setDetailCoversHeader}
               onSheetMotionChange={setDetailSheetAnimating}
             >
             <aside key={stall.id} className={`detail-panel${communityEnabled ? ' detail-with-community' : ''}${detailDocked && detailExpanded ? ' is-expanded' : ''}${detailDocked && writingComment ? ' is-writing' : ''}`} aria-label="窗口详情">
               {detailDocked && !writingComment && (
-                <DetailSheetHandle expanded={detailExpanded} onChange={setDetailExpanded} />
+                <DetailSheetHandle
+                  expanded={detailExpanded}
+                  collapsed={detailCollapsed}
+                  onPositionChange={setDetailPosition}
+                  onClose={() => setStallId(null)}
+                />
               )}
               <div
                 className="detail-top"
@@ -1151,8 +1165,9 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     aria-pressed={activeDetailTab === 'profile'}
                     aria-controls="window-profile-section"
                     onClick={() => {
+                      if (detailCollapsed) setDetailPosition('default');
                       setActiveDetailTab('profile');
-                      detailScroll.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                      requestAnimationFrame(() => detailScroll.current?.scrollTo({ top: 0, behavior: 'smooth' }));
                     }}
                   >
                     窗口资料
@@ -1161,8 +1176,17 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     aria-pressed={activeDetailTab === 'community'}
                     aria-controls="window-community-section"
                     onClick={() => {
+                      if (detailCollapsed) setDetailPosition('default');
                       setActiveDetailTab('community');
-                      communitySection.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      requestAnimationFrame(() => {
+                        const body = detailScroll.current;
+                        const section = communitySection.current;
+                        if (!body || !section) return;
+                        body.scrollTo({
+                          top: body.scrollTop + section.getBoundingClientRect().top - body.getBoundingClientRect().top,
+                          behavior: 'smooth',
+                        });
+                      });
                     }}
                   >
                     <UiIcon name="message" size={16} /> 评论与图片
@@ -1178,12 +1202,13 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 <WindowProfile
                   key={stall.id}
                   stall={stall}
+                  allowPointerLightbox={detailDocked ? () => performance.now() - mapPickedAt.current >= 350 : undefined}
                   theme={interfaceTheme}
                   onThemeChange={setInterfaceTheme}
                   ninanMeal={ninanMeal}
                   onNinanMealChange={changeNinanMeal}
                 />
-                {account.user?.role === 'admin' && (
+                {account.user?.role === 'admin' && account.writes && (
                   <button type="button" className="xhs-window-edit-entry" aria-haspopup="dialog"
                     onClick={() => setAdminView({ stallId: stall.id })}>
                     <UiIcon name="image" size={16} /> 编辑窗口图文
@@ -1195,41 +1220,49 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                   id="window-community-section"
                   ref={communitySection}
                 >
-                  <StallCommunity
-                    stallId={stall.id}
-                    account={account}
-                    mobile={detailDocked}
-                    writing={detailDocked && writingComment}
-                    onWritingChange={setWritingComment}
-                    onLogin={() => setAccountView('login')}
-                    onFavorite={refreshFavorites}
-                    favoriteEpoch={favoriteEpoch}
-                    contentEpoch={contentEpoch}
-                    focusComment={focusComment}
-                    onFocusConsumed={() => setFocusComment(null)}
-                    onAdminManageComment={(targetStallId, targetCommentId) =>
-                      setAdminView({
-                        tab: 'comments',
-                        stallId: targetStallId,
-                        commentId: targetCommentId,
-                        nonce: Date.now(),
-                      })
-                    }
-                  />
+                  <Suspense fallback={<p className="community-empty" role="status">正在加载评论与图片…</p>}>
+                    <StallCommunity
+                      stallId={stall.id}
+                      account={account}
+                      mobile={detailDocked}
+                      writing={detailDocked && writingComment}
+                      composerHost={detailDocked ? composerHost : null}
+                      onWritingChange={setWritingComment}
+                      onLogin={() => setAccountView('login')}
+                      onFavorite={refreshFavorites}
+                      favoriteEpoch={favoriteEpoch}
+                      contentEpoch={contentEpoch}
+                      focusComment={focusComment}
+                      onFocusConsumed={() => setFocusComment(null)}
+                      onAdminManageComment={(targetStallId, targetCommentId) =>
+                        setAdminView({
+                          tab: 'comments',
+                          stallId: targetStallId,
+                          commentId: targetCommentId,
+                          nonce: Date.now(),
+                        })
+                      }
+                    />
+                  </Suspense>
                 </div>
               )}
               </div>
+              {detailDocked && (
+                <div ref={setComposerHost} className="stall-community detail-docked-composer" />
+              )}
             </aside>
             </DraggableDetailPanel>
           )}
         </section>
       </main>
       {showInfo && (
-        <AboutLetter
-          dialogRef={aboutDialog}
-          onClose={() => setShowInfo(false)}
-          night={interfaceTheme === 'night'}
-        />
+        <Suspense fallback={null}>
+          <AboutLetter
+            dialogRef={setAboutDialog}
+            onClose={() => setShowInfo(false)}
+            night={interfaceTheme === 'night'}
+          />
+        </Suspense>
       )}
       <LoginGuide
         active={

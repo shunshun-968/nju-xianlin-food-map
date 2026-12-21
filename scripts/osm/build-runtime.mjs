@@ -43,17 +43,18 @@ export function partitionBasemap(map, cellSize = 1024) {
   };
 }
 
-export async function buildRuntime() {
-  const root = new URL('../../public/osm/', import.meta.url);
-  const output = new URL('runtime/', root);
+const root = new URL('../../public/osm/', import.meta.url);
+
+export async function buildRuntime({
+  output = new URL('runtime/', root),
+} = {}) {
   const map = JSON.parse(await readFile(new URL('campus-render.json', root), 'utf8'));
   const forest = JSON.parse(await readFile(new URL('campus-forest-texture.json', root), 'utf8'));
   const { features, ...metadata } = map;
   const partition = partitionBasemap(map);
   await mkdir(output, { recursive: true });
   async function asset(id, value, compactNumbers = false) {
-    // Rendering paths stay byte-for-byte identical. Numeric feature metadata
-    // retains six decimal places; source GeoJSON, venue coordinates and map metadata stay intact.
+    // Keep the original painted paths and venue coordinates intact.
     const replacer = compactNumbers
       ? (_key, item) => (typeof item === 'number' ? Number(item.toFixed(6)) : item)
       : undefined;

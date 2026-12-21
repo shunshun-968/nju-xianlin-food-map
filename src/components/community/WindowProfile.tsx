@@ -18,12 +18,14 @@ type DisplayProfile = Pick<
 
 export function WindowProfile({
   stall,
+  allowPointerLightbox,
   theme = 'day',
   onThemeChange,
   ninanMeal,
   onNinanMealChange,
 }: {
   stall: DisplayProfile;
+  allowPointerLightbox?: () => boolean;
   theme?: InterfaceTheme;
   onThemeChange?: (theme: InterfaceTheme) => void;
   ninanMeal?: NinanMealMode;
@@ -38,6 +40,8 @@ export function WindowProfile({
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
+  const pressedPhoto = useRef<string | null>(null);
+  const [nearby, setNearby] = useState(false);
   const scrollRaf = useRef<number | null>(null);
 
   useEffect(() => {
@@ -66,6 +70,20 @@ export function WindowProfile({
   const total = photos.length;
   const cover = photos[0];
   const safeIndex = total ? Math.min(activeIndex, total - 1) : 0;
+  const hasPhotos = total > 0;
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track || typeof IntersectionObserver === 'undefined') {
+      setNearby(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setNearby(entry.isIntersecting), {
+      rootMargin: '100px 0px',
+    });
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [photoMode, hasPhotos]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -78,7 +96,8 @@ export function WindowProfile({
     setActiveIndex(next);
     const el = trackRef.current;
     if (el && el.clientWidth > 0) {
-      el.scrollTo({ left: next * el.clientWidth, behavior: 'smooth' });
+      const behavior = Math.abs(next - safeIndex) > 1 ? 'instant' : 'smooth';
+      el.scrollTo({ left: next * el.clientWidth, behavior });
     }
   }
 
@@ -105,7 +124,7 @@ export function WindowProfile({
   );
 
   return (
-    <section className="window-profile" aria-label="窗口资料">
+    <section className="window-profile window-profile-photo-only" aria-label="窗口资料">
       {photoMeal && onNinanMealChange && (
         <NinanMealTabs meal={photoMeal} onMealChange={onNinanMealChange} showLabel={false} />
       )}
@@ -131,25 +150,40 @@ export function WindowProfile({
             className="window-carousel-track"
             onScroll={total > 1 ? handleScroll : undefined}
           >
-            {photos.map((src, idx) => (
-              <button
-                key={src}
-                type="button"
-                className="window-carousel-slide"
-                aria-label={`查看大图：${stall.name}${total > 1 ? ` 第 ${idx + 1} 张` : ''}`}
-                onClick={() => openImageLightbox(lightboxItems, idx)}
-              >
-                <img
-                  loading={idx === 0 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  src={src}
-                  alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
-                  onError={() =>
-                    setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]))
-                  }
-                />
-              </button>
-            ))}
+            {photos.map((src, idx) => {
+              const adjacent = Math.abs(idx - safeIndex) <= 1;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  className="window-carousel-slide"
+                  aria-label={`查看大图：${stall.name}${total > 1 ? ` 第 ${idx + 1} 张` : ''}`}
+                  onPointerDown={() => {
+                    pressedPhoto.current = (allowPointerLightbox?.() ?? true) ? src : null;
+                  }}
+                  onPointerCancel={() => {
+                    pressedPhoto.current = null;
+                  }}
+                  onClick={(event) => {
+                    const intentional = event.detail === 0 || pressedPhoto.current === src;
+                    pressedPhoto.current = null;
+                    if (intentional) openImageLightbox(lightboxItems, idx, event.currentTarget);
+                  }}
+                >
+                  {nearby && adjacent && (
+                    <img
+                      fetchPriority={idx === safeIndex ? 'high' : 'low'}
+                      decoding="async"
+                      src={src}
+                      alt={total > 1 ? `${stall.name}窗口图片 ${idx + 1}` : `${stall.name}窗口图片`}
+                      onError={() => {
+                        setUnavailable((prev) => (prev.includes(src) ? prev : [...prev, src]));
+                      }}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {total > 1 && (

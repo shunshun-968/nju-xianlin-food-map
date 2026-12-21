@@ -87,7 +87,7 @@
   transform: translateX(-50%);
   padding: 7px 10px;
   border: 1px solid var(--line, #e5ddeb);
-  border-radius: 8px;
+  border-radius: 4px;
   white-space: nowrap;
   color: var(--purple, #654778);
   background: var(--paper, #fffaf5);

@@ -1,7 +1,7 @@
 .detail-panel-anchor {
   position: absolute;
   z-index: 40;
-  width: 320px;
+  width: clamp(360px, 32vw, 440px);
   max-width: calc(100% - 24px);
 }
 
@@ -12,12 +12,12 @@
   width: 100%;
   max-width: none;
   height: auto;
-  max-height: min(60dvh, 460px, var(--detail-panel-max-height, 460px));
+  max-height: min(76dvh, 620px, var(--detail-panel-max-height, 620px));
   overscroll-behavior: contain;
 }
 
 .app.fourth-model-active .detail-panel-anchor > .detail-panel {
-  max-height: min(60dvh, 320px, var(--detail-panel-max-height, 320px));
+  max-height: min(76dvh, 620px, var(--detail-panel-max-height, 620px));
 }
 
 .detail-panel-anchor .detail-top {

@@ -25,6 +25,10 @@ export function createExteriorEntranceMarkers(
   layer.className = 'exterior-entrance-markers';
   layer.setAttribute('role', 'group');
   layer.setAttribute('aria-label', '建筑入口');
+  let hoveredEntryId: string | null = null;
+  let highlightedFloors: ReadonlySet<string> = new Set();
+  let focusedFloorId: string | null = null;
+
   const markers = model.entrances.flatMap((entry) => {
     const floorId = floorIds[entry.id];
     if (
@@ -37,6 +41,7 @@ export function createExteriorEntranceMarkers(
     button.type = 'button';
     button.className = 'exterior-entrance-marker';
     button.dataset.entrance = entry.id;
+    button.dataset.floorId = floorId;
     button.setAttribute('aria-label', `${entry.name} · ${entry.side}，点击进入`);
     button.title = `${entry.name} · ${entry.side}`;
     const badge = document.createElement('span');
@@ -52,9 +57,15 @@ export function createExteriorEntranceMarkers(
       onPick(floorId);
     });
     for (const event of ['mouseenter', 'focus'])
-      button.addEventListener(event, () => model.setSelected(entry.id));
+      button.addEventListener(event, () => {
+        hoveredEntryId = entry.id;
+        syncHighlights();
+      });
     for (const event of ['mouseleave', 'blur'])
-      button.addEventListener(event, () => model.setSelected(null));
+      button.addEventListener(event, () => {
+        if (hoveredEntryId === entry.id) hoveredEntryId = null;
+        syncHighlights();
+      });
     button.hidden = true;
     layer.append(button);
     // The 456 study returns world-space doors after rotating its construction axes.
@@ -65,12 +76,37 @@ export function createExteriorEntranceMarkers(
         : entry.id === 'fourth-north'
           ? new THREE.Vector3(0, 0, -1)
           : new THREE.Vector3(1, 0, 0);
-    return [{ entry, button, normal }];
+    return [{ entry, floorId, button, normal }];
   });
+
+  function syncHighlights() {
+    const activeEntries = new Set<string>();
+    for (const { entry, floorId, button } of markers) {
+      const matched = highlightedFloors.has(floorId);
+      const focused = focusedFloorId !== null && focusedFloorId === floorId;
+      button.classList.toggle('is-highlighted', matched || focused);
+      button.classList.toggle('is-focused', focused);
+      if (matched || focused || hoveredEntryId === entry.id) {
+        activeEntries.add(entry.id);
+      }
+    }
+    if (activeEntries.size === 0) model.setSelected(null);
+    else if (activeEntries.size === 1) model.setSelected([...activeEntries][0]);
+    else model.setSelected(activeEntries);
+  }
+
   host.append(layer);
   const projected = new THREE.Vector3();
   const direction = new THREE.Vector3();
   return {
+    setHighlightedFloors(
+      floors: ReadonlySet<string> | null | undefined,
+      focused: string | null = null,
+    ) {
+      highlightedFloors = floors ? new Set(floors) : new Set();
+      focusedFloorId = focused;
+      syncHighlights();
+    },
     update(camera: THREE.Camera) {
       const width = host.clientWidth,
         height = host.clientHeight;

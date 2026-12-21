@@ -25,7 +25,7 @@ export type ExteriorGeometryModel = {
   entrances: ExteriorEntrance[];
   entryMeshes: THREE.Mesh[];
   layers: { roof: THREE.Group; context: THREE.Group; labels: THREE.Group };
-  setSelected(id: string | null): void;
+  setSelected(id: string | ReadonlySet<string> | null): void;
   dispose(): void;
 };
 

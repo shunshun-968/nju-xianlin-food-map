@@ -239,6 +239,10 @@ input:focus-visible {
   color: #d9c7e5;
   margin: 0;
 }
+.sidebar-top .yifu-location {
+  font-size: 2em;
+  line-height: 1.2;
+}
 .hero-art {
   position: absolute;
   width: 114px;
@@ -388,6 +392,100 @@ input:focus-visible {
   background: #fcf9fe;
   box-shadow: 0 3px 12px #4b2b6407;
   transform: translateY(-1px);
+}
+.building-search {
+  margin-bottom: 12px;
+}
+.search-results-heading {
+  margin-top: -6px;
+}
+.search-other-heading {
+  margin-top: 14px;
+}
+.search-result-card {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  gap: 10px;
+  padding: 11px 10px;
+  margin-bottom: 8px;
+  background: white;
+  border: 1px solid #ede7f1;
+  border-radius: 13px;
+  text-align: left;
+}
+.search-result-card:hover,
+.search-result-card:focus-visible,
+.search-result-card.is-highlighted {
+  border-color: #c6a8dc;
+  background: #fcf9fe;
+  box-shadow: 0 3px 12px #4b2b640a;
+  transform: translateY(-1px);
+}
+.search-result-icon {
+  width: 34px;
+  height: 36px;
+  border-radius: 10px;
+  margin-top: 1px;
+}
+.search-result-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.search-result-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.search-canteen-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--purple-soft);
+  color: var(--purple-dark);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.search-building-name {
+  font-size: 10px;
+  color: var(--muted);
+}
+.search-result-window {
+  display: block;
+  color: #3f2f4c;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.search-food-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 1px;
+}
+.search-food-tag {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #f7f3fa;
+  border: 1px solid #ece3f3;
+  color: #675476;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.search-mark {
+  background: #fde7b0;
+  color: #5c3400;
+  padding: 0 1px;
+  border-radius: 3px;
+  font-weight: 600;
 }
 .venue-icon {
   display: grid;

@@ -86,16 +86,15 @@ test('map labels never overlap, and road names stay attached to their road ancho
   }
 });
 
-test('reference-image names and the expanded tenth-canteen name override old printed names', () => {
+test('confirmed venue labels take precedence over the original reference filenames', () => {
+  const confirmedNames: Record<string, string> = {
+    'v-10': '第十食堂与教工食堂',
+    'v-hut': '呢喃小屋',
+    'v-yifu': '逸夫楼休闲食坊',
+  };
   for (const venue of catalog.venues) {
     const anchor = venueAnchors[venue.id];
-    // 定位原图仍名为“第十食堂.jpg”，网站名称已明确包含同楼的教工食堂。
-    const expectedName =
-      venue.id === 'v-10'
-        ? '第十食堂与教工食堂'
-        : venue.id === 'v-hut'
-          ? '呢喃小屋'
-          : anchor.source.replace(/\.(jpg|png)$/, '');
+    const expectedName = confirmedNames[venue.id] ?? anchor.source.replace(/\.(jpg|png)$/, '');
     assert.equal(venue.name, expectedName);
     assert(venue.campusPosition[0] >= 0 && venue.campusPosition[0] <= layout.width);
     assert(venue.campusPosition[1] >= 0 && venue.campusPosition[1] <= layout.height);

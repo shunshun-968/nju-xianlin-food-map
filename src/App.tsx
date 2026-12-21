@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SceneHandle } from './components/MapScene';
 // 导航样式也作用于校园页，保持首屏样式不随三维代码的懒加载改变。
 import './components/fourth-canteen.css';
@@ -30,6 +30,8 @@ import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { prepareCommentDraft } from './components/community/photo-draft';
 import { StallCommunity } from './components/community/StallCommunity';
 import { WindowProfile } from './components/community/WindowProfile';
+import { SearchResultCard } from './components/SearchResultCard';
+import { searchFoodCatalog } from './lib/food-search';
 import type { AdminTab } from './components/community/AdminPanel';
 import { communityAvailable, sendPresence } from './services/community';
 import './community.css';
@@ -241,6 +243,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     return () => media.removeEventListener('change', changed);
   }, []);
   const [highlightedVenueId, setHighlightedVenueId] = useState<string | null>(null);
+  const [hoveredFloorId, setHoveredFloorId] = useState<string | null>(null);
   const activeListRef = useRevealActiveItem(view.level === 'campus' ? highlightedVenueId : stallId);
   const highlightVenue = useCallback((id: string | null) => {
     const focused = document.activeElement?.closest('[data-place-id], [data-venue]');
@@ -280,7 +283,11 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   );
   useEffect(() => {
     setHighlightedVenueId(null);
+    setHoveredFloorId(null);
   }, [view]);
+  useEffect(() => {
+    setHoveredFloorId(null);
+  }, [query]);
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -375,6 +382,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   );
   const venue = data?.venues.find((v) => view.level !== 'campus' && v.id === view.venueId);
   const floor = data?.floors.find((f) => view.level === 'floor' && f.id === view.floorId);
+  const floorStalls = data?.stalls.filter((s) => s.floorId === floor?.id);
   const stall = data?.stalls.find((s) => s.id === stallId);
   const indoorCanteen = getIndoorCanteen(floor?.id);
   const isModeledFloor = !!indoorCanteen;
@@ -417,9 +425,31 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
         ),
       ].sort((a, b) => a - b)
     : [];
-  const visible = data?.venues.filter(
-    (v) => (filter === 'all' || v.kind === filter) && v.name.includes(query),
+  const trimmedQuery = query.trim();
+  const hasQuery = trimmedQuery.length > 0;
+  const campusSearch = useMemo(
+    () => (data && hasQuery ? searchFoodCatalog(data, trimmedQuery, { filter }) : null),
+    [data, hasQuery, trimmedQuery, filter],
   );
+  const buildingSearch = useMemo(
+    () =>
+      data && hasQuery && view.level === 'building' && !isSingleWindowVenue
+        ? searchFoodCatalog(data, trimmedQuery, { venueId: view.venueId })
+        : null,
+    [data, hasQuery, view.level, modelVenueId, isSingleWindowVenue],
+  );
+  const buildingFallbackSearch = useMemo(
+    () =>
+      data &&
+      hasQuery &&
+      view.level === 'building' &&
+      !isSingleWindowVenue &&
+      buildingSearch?.results.length === 0
+        ? searchFoodCatalog(data, trimmedQuery)
+        : null,
+    [data, hasQuery, view.level, isSingleWindowVenue, buildingSearch, trimmedQuery],
+  );
+  const visible = data?.venues.filter((v) => filter === 'all' || v.kind === filter);
   return (
     <div
       className={`app floating-shell theme-${theme} view-${view.level} ${headerOpen ? 'header-open' : 'header-hidden'}${isModeledFloor || isSingleWindowVenue ? ' fourth-model-active' : ''}`}
@@ -599,14 +629,12 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                   venue?.name
                 )}
               </h1>
-              {view.level !== 'campus' && (
+              {view.level !== 'campus' && !isNinanHut && (
                 <p>
                   {isSouthCart
                     ? '开棚营业的小餐车，早餐与夜宵各有滋味。'
-                    : isNinanHut
-                      ? '树荫下的小屋，从一份早餐到一杯饮品。'
                     : isYifuKiosk
-                      ? '地点：逸B102'
+                      ? <span className="yifu-location">地点：逸B102</span>
                     : view.level === 'building'
                       ? '转一转这栋建筑，选一层开始探索。'
                       : '走近窗口，看看本大王想吃些什么(๑•̀ㅂ•́)و✧'}
@@ -649,14 +677,15 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 <label className="search">
                   <UiIcon name="search" size={18} />
                   <input
-                    aria-label="搜索食堂或餐车"
+                    aria-label="搜索食堂、窗口或食物"
                     ref={search}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="搜索食堂、小餐车…"
+                    placeholder="搜索食堂、窗口、食物…"
                   />
                   {query ? (
                     <button
+                      type="button"
                       className="search-clear"
                       aria-label="清空搜索"
                       onClick={() => {
@@ -684,39 +713,75 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                     </button>
                   ))}
                 </div>
+                {hasQuery && campusSearch && (
+                  <div className="list-heading search-results-heading">
+                    <strong>相关窗口</strong>
+                    <span>
+                      {campusSearch.results.length > 0
+                        ? `共 ${campusSearch.results.length} 个 · 点击直达`
+                        : '暂无匹配'}
+                    </span>
+                  </div>
+                )}
                 <div className="venue-list" ref={activeListRef}>
-                  {visible?.map((v) => (
-                    <button
-                      className={`venue-card ${highlightedVenueId === v.id ? 'is-highlighted' : ''}`}
-                      key={v.id}
-                      data-place-id={v.id}
-                      data-list-item-id={v.id}
-                      onPointerEnter={(e) => {
-                        if (e.pointerType === 'mouse') highlightVenue(v.id);
-                      }}
-                      onPointerLeave={() => highlightVenue(null)}
-                      onFocus={() => highlightVenue(v.id)}
-                      onBlur={() => requestAnimationFrame(() => highlightVenue(null))}
-                      onClick={() => navigate({ level: 'building', venueId: v.id })}
-                    >
-                      <span className={`venue-icon ${v.kind}`}>
-                        <UiIcon name={v.kind === 'cart' ? 'cart' : 'building'} size={23} />
-                      </span>
-                      <span className="venue-copy">
-                        <strong>{v.name}</strong>
-                      </span>
-                      <span className="venue-arrow">
-                        <UiIcon name="chevron-right" size={17} />
-                      </span>
-                      <span className="venue-number" aria-hidden="true">
-                        {String(
-                          (data?.venues.findIndex((venue) => venue.id === v.id) ?? -1) + 1,
-                        ).padStart(2, '0')}
-                      </span>
-                    </button>
-                  ))}
-                  {visible?.length === 0 && (
-                    <p className="empty-state">没有找到这个地点，试试“食堂”或“餐车”。</p>
+                  {hasQuery && campusSearch ? (
+                    <>
+                      {campusSearch.results.map((item) => (
+                        <SearchResultCard
+                          key={item.id}
+                          item={item}
+                          query={trimmedQuery}
+                          highlighted={highlightedVenueId === item.venueId}
+                          onHighlight={() => highlightVenue(item.venueId)}
+                          onClearHighlight={() => highlightVenue(null)}
+                          onSelect={() => {
+                            highlightVenue(null);
+                            openStall(item.venueId, item.floorId, item.stallId);
+                          }}
+                        />
+                      ))}
+                      {campusSearch.results.length === 0 && (
+                        <p className="empty-state">
+                          没有找到与“{trimmedQuery}”相关的食堂或窗口，试试菜品名或食堂名。
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {visible?.map((v) => (
+                        <button
+                          className={`venue-card ${highlightedVenueId === v.id ? 'is-highlighted' : ''}`}
+                          key={v.id}
+                          data-place-id={v.id}
+                          data-list-item-id={v.id}
+                          onPointerEnter={(e) => {
+                            if (e.pointerType === 'mouse') highlightVenue(v.id);
+                          }}
+                          onPointerLeave={() => highlightVenue(null)}
+                          onFocus={() => highlightVenue(v.id)}
+                          onBlur={() => requestAnimationFrame(() => highlightVenue(null))}
+                          onClick={() => navigate({ level: 'building', venueId: v.id })}
+                        >
+                          <span className={`venue-icon ${v.kind}`}>
+                            <UiIcon name={v.kind === 'cart' ? 'cart' : 'building'} size={23} />
+                          </span>
+                          <span className="venue-copy">
+                            <strong>{v.name}</strong>
+                          </span>
+                          <span className="venue-arrow">
+                            <UiIcon name="chevron-right" size={17} />
+                          </span>
+                          <span className="venue-number" aria-hidden="true">
+                            {String(
+                              (data?.venues.findIndex((venue) => venue.id === v.id) ?? -1) + 1,
+                            ).padStart(2, '0')}
+                          </span>
+                        </button>
+                      ))}
+                      {visible?.length === 0 && (
+                        <p className="empty-state">没有找到这个地点，试试“食堂”或“餐车”。</p>
+                      )}
+                    </>
                   )}
                 </div>
               </>
@@ -772,21 +837,99 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                   </div>
                 ) : (
                   <>
+                    {view.level === 'building' && (
+                      <label className="search building-search">
+                        <UiIcon name="search" size={18} />
+                        <input
+                          aria-label="在本建筑内搜索食堂、窗口或食物"
+                          ref={search}
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                          placeholder="搜索本建筑窗口、食物…"
+                        />
+                        {query ? (
+                          <button
+                            type="button"
+                            className="search-clear"
+                            aria-label="清空搜索"
+                            onClick={() => {
+                              setQuery('');
+                              search.current?.focus();
+                            }}
+                          >
+                            <UiIcon name="close" size={16} />
+                          </button>
+                        ) : null}
+                      </label>
+                    )}
                     <div className="list-heading">
-                      <strong>{view.level === 'building' ? '选择楼层' : '本层窗口'}</strong>
+                      <strong>
+                        {view.level === 'building'
+                          ? hasQuery
+                            ? '本建筑相关窗口'
+                            : '选择楼层'
+                          : '本层窗口'}
+                      </strong>
                       <span>
                         {view.level === 'building'
-                          ? '点击楼层进入'
+                          ? hasQuery
+                            ? buildingSearch && buildingSearch.results.length > 0
+                              ? `共 ${buildingSearch.results.length} 个 · 入口已高亮`
+                              : '本建筑暂无匹配'
+                            : '点击楼层进入'
                           : indoorCanteen?.style === 'ninth'
                             ? '11 家店铺'
-                            : indoorCanteen
-                              ? `${modelWindowCount} 个窗口`
-                              : `${floor?.name}`}
+                            : indoorCanteen?.style === 'tenth'
+                              ? `${floorStalls?.length ?? 0} 个可选窗口`
+                              : indoorCanteen
+                                ? `${modelWindowCount} 个窗口`
+                                : `${floor?.name}`}
                       </span>
                     </div>
                     <div className="venue-list" ref={activeListRef}>
-                      {view.level === 'building'
-                        ? data?.floors
+                      {view.level === 'building' ? (
+                        hasQuery && buildingSearch ? (
+                          <>
+                            {buildingSearch.results.map((item) => (
+                              <SearchResultCard
+                                key={item.id}
+                                item={item}
+                                query={trimmedQuery}
+                                highlighted={hoveredFloorId === item.floorId}
+                                onHighlight={() => setHoveredFloorId(item.floorId)}
+                                onClearHighlight={() => setHoveredFloorId(null)}
+                                onSelect={() => {
+                                  setHoveredFloorId(null);
+                                  openStall(item.venueId, item.floorId, item.stallId);
+                                }}
+                              />
+                            ))}
+                            {buildingSearch.results.length === 0 && (
+                              <>
+                                <p className="empty-state">
+                                  本建筑内未找到与“{trimmedQuery}”相关的窗口。
+                                </p>
+                                {buildingFallbackSearch && buildingFallbackSearch.results.length > 0 && (
+                                  <>
+                                    <div className="list-heading search-other-heading">
+                                      <strong>其他食堂相关窗口</strong>
+                                      <span>共 {buildingFallbackSearch.results.length} 个</span>
+                                    </div>
+                                    {buildingFallbackSearch.results.map((item) => (
+                                      <SearchResultCard
+                                        key={item.id}
+                                        item={item}
+                                        query={trimmedQuery}
+                                        onSelect={() => openStall(item.venueId, item.floorId, item.stallId)}
+                                      />
+                                    ))}
+                                  </>
+                                )}
+                              </>
+                            )}
+                          </>
+                        ) : (
+                          data?.floors
                             .filter((f) => f.venueId === venue?.id)
                             .map((f) => {
                               const canteen = getIndoorCanteen(f.id);
@@ -794,6 +937,12 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                                 <button
                                   className="floor-card"
                                   key={f.id}
+                                  onPointerEnter={(e) => {
+                                    if (e.pointerType === 'mouse') setHoveredFloorId(f.id);
+                                  }}
+                                  onPointerLeave={() => setHoveredFloorId(null)}
+                                  onFocus={() => setHoveredFloorId(f.id)}
+                                  onBlur={() => setHoveredFloorId(null)}
                                   onClick={() =>
                                     navigate({ level: 'floor', venueId: f.venueId, floorId: f.id })
                                   }
@@ -806,9 +955,8 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                                 </button>
                               );
                             })
-                        : data?.stalls
-                            .filter((s) => s.floorId === floor?.id)
-                            .map((s, i) => (
+                        )
+                      ) : floorStalls?.map((s, i) => (
                               <button
                                 key={s.id}
                                 data-list-item-id={s.id}
@@ -855,6 +1003,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 showLabels={showMapLabels}
                 nightMode={interfaceTheme === 'night'}
                 highlightedVenueId={highlightedVenueId}
+                searchHighlightedVenueIds={campusSearch?.matchedVenueIds}
                 onHighlightVenue={highlightVenue}
                 onExplore={mobile ? undefined : exploreMap}
                 legacyMobile={mobile}
@@ -879,6 +1028,8 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 ninanMeal={ninanMeal}
                 onNinanMealChange={changeNinanMeal}
                 selectedStall={stallId}
+                highlightedFloorIds={buildingSearch?.matchedFloorIds}
+                focusedFloorId={hoveredFloorId}
                 onExplore={mobile ? undefined : exploreMap}
                 onPick={pick}
               />
@@ -1024,7 +1175,14 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 onScroll={communityEnabled || detailDocked ? handleDetailBodyScroll : undefined}
               >
               <div id="window-profile-section">
-                <WindowProfile key={stall.id} stall={stall} />
+                <WindowProfile
+                  key={stall.id}
+                  stall={stall}
+                  theme={interfaceTheme}
+                  onThemeChange={setInterfaceTheme}
+                  ninanMeal={ninanMeal}
+                  onNinanMealChange={changeNinanMeal}
+                />
                 {account.user?.role === 'admin' && (
                   <button type="button" className="xhs-window-edit-entry" aria-haspopup="dialog"
                     onClick={() => setAdminView({ stallId: stall.id })}>

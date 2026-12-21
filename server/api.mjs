@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { brotliCompress, gzip, constants } from 'node:zlib';
 import { readCatalog, readHealth } from './catalog.mjs';
 
 const encodeBrotli = promisify(brotliCompress);
 const encodeGzip = promisify(gzip);
+const windowMediaDir = new URL('../public/media/windows/', import.meta.url);
 
 function encodingFor(header = '') {
   const accepted = new Map(
@@ -60,6 +62,25 @@ export function createApiHandler({ pool, origins, logError = console.error }) {
       res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
       res.writeHead(204);
       return res.end();
+    }
+    if (req.url.startsWith('/media/windows/')) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD');
+        return error(405, 'METHOD_NOT_ALLOWED');
+      }
+      const match = /^\/media\/windows\/([a-z0-9-]+\/[a-z0-9-]+\.webp)$/.exec(req.url);
+      if (!match) return error(404, 'NOT_FOUND');
+      try {
+        const image = await readFile(new URL(match[1], windowMediaDir));
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('Content-Length', image.length);
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        return res.end(req.method === 'HEAD' ? undefined : image);
+      } catch (cause) {
+        if (cause.code === 'ENOENT') return error(404, 'NOT_FOUND');
+        logError('Window photo request failed:', cause.code || 'unknown');
+        return error(503, 'SERVICE_UNAVAILABLE');
+      }
     }
     if (req.method !== 'GET') return error(405, 'PHASE_0_READ_ONLY');
     if (req.url !== '/health' && req.url !== '/api/catalog') return error(404, 'NOT_FOUND');

@@ -22,6 +22,10 @@
   font:
     700 12px/1 system-ui,
     sans-serif;
+  transition:
+    transform 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.18s ease;
 }
 .exterior-entrance-marker[hidden] {
   display: none;
@@ -37,8 +41,43 @@
 }
 .exterior-entrance-marker:hover,
 .exterior-entrance-marker:focus-visible {
-  z-index: 1;
+  z-index: 2;
   outline: 3px solid var(--purple-soft, #dbcbe7);
+}
+.exterior-entrance-marker.is-highlighted {
+  z-index: 3;
+  background: #d98c24;
+  border-color: #fff8e6;
+  color: #fffef9;
+  transform: translate(-50%, -50%) scale(1.16);
+  box-shadow:
+    0 0 0 5px #f0b14855,
+    0 4px 16px #b46d1266;
+  animation: exterior-entrance-pulse 1.9s ease-in-out infinite;
+}
+.exterior-entrance-marker.is-highlighted::after {
+  background: #d98c24;
+}
+.exterior-entrance-marker.is-focused {
+  z-index: 4;
+  background: #c87612;
+  transform: translate(-50%, -50%) scale(1.24);
+  box-shadow:
+    0 0 0 7px #f5b95175,
+    0 5px 20px #a65f0a78;
+}
+@keyframes exterior-entrance-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 4px #f0b14848,
+      0 4px 14px #b46d1258;
+  }
+  50% {
+    box-shadow:
+      0 0 0 9px #f0b1487a,
+      0 5px 18px #b46d127a;
+  }
 }
 .exterior-entrance-caption {
   display: none;
@@ -59,9 +98,22 @@
   line-height: 1.4;
   pointer-events: none;
 }
-.exterior-entrance-marker:hover .exterior-entrance-caption,
-.exterior-entrance-marker:focus-visible .exterior-entrance-caption {
+.exterior-entrance-marker.is-highlighted .exterior-entrance-caption {
   display: block;
+  border-color: #e4a94d;
+  color: #7c4909;
+  background: #fffaf0;
+  font-weight: 600;
+}
+.exterior-entrance-marker:hover .exterior-entrance-caption,
+.exterior-entrance-marker:focus-visible .exterior-entrance-caption,
+.exterior-entrance-marker.is-focused .exterior-entrance-caption {
+  display: block;
+}
+@media (prefers-reduced-motion: reduce) {
+  .exterior-entrance-marker.is-highlighted {
+    animation: none;
+  }
 }
 @media (max-width: 700px) {
   .exterior-entrance-marker {

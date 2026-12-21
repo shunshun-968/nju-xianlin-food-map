@@ -315,13 +315,13 @@
 .app.floating-shell[data-interface-theme='night'] :is(.venue-list, .detail-panel, .about-scroll) {
   scrollbar-color: #65536f transparent;
 }
-.app.floating-shell[data-interface-theme='night'] :is(.venue-card, .floor-card, .stall-card) {
+.app.floating-shell[data-interface-theme='night'] :is(.venue-card, .floor-card, .stall-card, .search-result-card) {
   background: var(--night-raised);
   border-color: var(--line);
   color: var(--ink);
 }
 .app.floating-shell[data-interface-theme='night']
-  :is(.venue-card, .floor-card, .stall-card):is(
+  :is(.venue-card, .floor-card, .stall-card, .search-result-card):is(
     :hover,
     :focus-visible,
     .is-highlighted,
@@ -330,6 +330,25 @@
   background: var(--night-hover);
   border-color: #9576aa;
   box-shadow: none;
+}
+.app.floating-shell[data-interface-theme='night'] .search-canteen-badge {
+  background: #44344f;
+  color: var(--purple);
+}
+.app.floating-shell[data-interface-theme='night'] .search-building-name {
+  color: var(--muted);
+}
+.app.floating-shell[data-interface-theme='night'] .search-result-window {
+  color: var(--ink);
+}
+.app.floating-shell[data-interface-theme='night'] .search-food-tag {
+  background: #272231;
+  border-color: #4a3f57;
+  color: #cfc1dc;
+}
+.app.floating-shell[data-interface-theme='night'] .search-mark {
+  background: #7b5617;
+  color: #fff2cc;
 }
 .app.floating-shell[data-interface-theme='night'] .stall-card.selected {
   box-shadow: inset 3px 0 var(--purple);

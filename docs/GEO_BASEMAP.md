@@ -18,7 +18,7 @@
 | v-1112  | way/350505117       | 第十一、十二食堂            |
 | v-hut   | food-venues.geojson | 呢喃小屋 |
 | v-south | food-venues.geojson | 南门小餐车                  |
-| v-yifu  | food-venues.geojson | 逸夫楼快餐售卖点（室内）    |
+| v-yifu  | food-venues.geojson | 逸夫楼休闲食坊（室内）      |
 
 三个补充点直接读取 `public/osm/food-venues.geojson`，与用户 Map 文件夹中的已审核副本保持相同坐标。食堂长方体的中心、大小和朝向来自对应建筑。地图显示名称映射不修改原始 OSM 标签，也不改写室内相对坐标。
 

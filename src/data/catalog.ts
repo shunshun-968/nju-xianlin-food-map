@@ -13,7 +13,7 @@ import { ELEVENTH_CANTEEN_FLOOR_ID, eleventhCanteenStalls } from './eleventh-can
 import { SOUTH_GATE_CART_FLOOR_ID, southGateCartStall } from './south-gate-cart';
 import { YIFU_KIOSK_FLOOR_ID, yifuKioskStall } from './yifu-kiosk';
 import { NINAN_HUT_FLOOR_ID, ninanHutStall } from './ninan-hut';
-// Names follow the reference image filenames; positions are drawing units, not GPS.
+// Display names use the confirmed venue labels; positions are drawing units, not GPS.
 const definitions: {
   id: string;
   name: string;
@@ -53,7 +53,7 @@ const definitions: {
   { id: 'v-south', name: '南门餐车', area: '南大门西侧 · 蓝色 × 标注处', kind: 'cart', floors: 1 },
   {
     id: 'v-yifu',
-    name: '逸夫楼快餐售卖点',
+    name: '逸夫楼休闲食坊',
     area: '邵逸夫楼北侧 · 蓝色 × 标注处',
     kind: 'cart',
     floors: 1,

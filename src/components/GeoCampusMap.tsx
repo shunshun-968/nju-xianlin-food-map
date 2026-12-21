@@ -46,6 +46,7 @@ type Props = {
   onPick: (kind: string, id: string) => void;
   showLabels: boolean;
   highlightedVenueId?: string | null;
+  searchHighlightedVenueIds?: ReadonlySet<string>;
   onHighlightVenue?: (id: string | null) => void;
   onExplore?: () => void;
   // The UI keeps its mobile presentation; both devices use the approved OSM data.
@@ -90,6 +91,7 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
     onPick,
     showLabels,
     highlightedVenueId,
+    searchHighlightedVenueIds,
     onHighlightVenue,
     onExplore,
     nightMode = false,
@@ -854,11 +856,13 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
                     .filter((v) => validVenueIds.has(v.id))
                     .map((venue) => {
                       const { base, roof, polygon } = cuboid(venue);
+                      const isSearchMatched = !!searchHighlightedVenueIds?.has(venue.id);
+                      const isHighlighted = highlightedVenueId === venue.id || isSearchMatched;
                       return (
                         <g
                           key={venue.id}
                           data-venue={venue.id}
-                          className={`geo-venue${highlightedVenueId === venue.id ? ' is-highlighted' : ''}`}
+                          className={`geo-venue${isHighlighted ? ' is-highlighted' : ''}${isSearchMatched ? ' is-search-highlighted' : ''}`}
                           role="button"
                           tabIndex={0}
                           aria-label={`进入${venue.name}${venue.indoor ? '（室内）' : ''}`}
@@ -904,7 +908,7 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
                               nightMode={nightMode}
                               imageReady={artwork.readyIds.has(venue.id)}
                               onImageError={artwork.onImageError}
-                              highlighted={highlightedVenueId === venue.id}
+                              highlighted={isHighlighted}
                             />
                           ) : (
                             <>
@@ -997,11 +1001,13 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
                 .map((label) => {
                   const venue = venueById.get(label.id)!;
                   if (!validVenueIds.has(venue.id)) return null;
+                  const isSearchMatched = !!searchHighlightedVenueIds?.has(venue.id);
+                  const isHighlighted = highlightedVenueId === venue.id || isSearchMatched;
                   return (
                     <g
                       key={label.id}
                       data-venue={label.id}
-                      className={`geo-food-label${highlightedVenueId === venue.id ? ' is-highlighted' : ''}`}
+                      className={`geo-food-label${isHighlighted ? ' is-highlighted' : ''}${isSearchMatched ? ' is-search-highlighted' : ''}`}
                       role="button"
                       tabIndex={0}
                       aria-label={`进入${venue.name}${venue.indoor ? '（室内）' : ''}`}

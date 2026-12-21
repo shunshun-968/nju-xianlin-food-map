@@ -75,8 +75,8 @@ export function FloatingSidebar({
     return () => window.clearTimeout(timer);
   }, [progress, mobile, campus, dragging]);
   useEffect(() => {
-    if (!campus) return;
     const expandForSearch = () => {
+      if (!dock.current?.querySelector('input')) return;
       pendingSearchFocus.current = true;
       settle(0);
       setSearchRequest((request) => request + 1);
@@ -85,7 +85,7 @@ export function FloatingSidebar({
     return () => window.removeEventListener('foodmap:search', expandForSearch);
   }, [campus, mobile]);
   useEffect(() => {
-    if (!campus || !pendingSearchFocus.current) return;
+    if (!pendingSearchFocus.current) return;
     // Focus after React has removed inert from the expanded content.
     dock.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
     pendingSearchFocus.current = false;

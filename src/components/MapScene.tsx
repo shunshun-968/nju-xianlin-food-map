@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { tenthDumplingKiosk } from '../data/tenth-canteen';
+import { tenthDisplayOnlyStalls, tenthDumplingKiosk } from '../data/tenth-canteen';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -58,6 +58,8 @@ type Props = {
   ninanMeal?: NinanMealMode;
   onNinanMealChange?: (meal: NinanMealMode) => void;
   paused?: boolean;
+  highlightedFloorIds?: ReadonlySet<string>;
+  focusedFloorId?: string | null;
 };
 type Engine = {
   scene: THREE.Scene;
@@ -319,7 +321,20 @@ function dispose(group: THREE.Group) {
 }
 
 export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
-  { data, view, theme, onPick, onExplore, selectedStall, interfaceTheme = 'day', ninanMeal = 'breakfast', onNinanMealChange, paused = false },
+  {
+    data,
+    view,
+    theme,
+    onPick,
+    onExplore,
+    selectedStall,
+    interfaceTheme = 'day',
+    ninanMeal = 'breakfast',
+    onNinanMealChange,
+    paused = false,
+    highlightedFloorIds,
+    focusedFloorId = null,
+  },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null),
@@ -349,8 +364,12 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
   const isExterior = view.level === 'building' && !!exteriorBuildings[view.venueId];
   const interfaceThemeRef = useRef(interfaceTheme);
   const selectedStallRef = useRef(selectedStall);
+  const highlightedFloorIdsRef = useRef(highlightedFloorIds);
+  const focusedFloorIdRef = useRef(focusedFloorId);
   selectedStallRef.current = selectedStall;
   interfaceThemeRef.current = interfaceTheme;
+  highlightedFloorIdsRef.current = highlightedFloorIds;
+  focusedFloorIdRef.current = focusedFloorId;
   callback.current = onPick;
   const showGuideArrow = useCallback((visible: boolean) => {
     const e = engine.current;
@@ -846,13 +865,14 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
         }
         if (spec) {
           const stalls = data.stalls.filter((s) => s.floorId === spec.id);
+          const displayOnly = spec.style === 'tenth' ? tenthDisplayOnlyStalls : [];
           const heights = {
-            ...Object.fromEntries(stalls.map((s) => [s.id, spec.facadeHeight ?? 3.75])),
+            ...Object.fromEntries([...stalls, ...displayOnly].map((s) => [s.id, spec.facadeHeight ?? 3.75])),
             [eighthDumplingKiosk.id]: 1.3,
             [eleventhDumplingKiosk.id]: 1.3,
             [tenthDumplingKiosk.id]: 1.1,
           };
-          e.stallTargets = createStallPickTargets(stalls, heights);
+          e.stallTargets = createStallPickTargets(stalls, heights, displayOnly);
           e.stallSelection = createStallSelection(stalls, heights, {
             model: model.group, scene, fillLights: [e.ambientLight, e.keyLight],
           });
@@ -970,6 +990,10 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
         e.entranceMarkers = createExteriorEntranceMarkers(
           e.renderer.domElement.parentElement!, model, exteriorSpec.floors,
           floorId => { explore.current?.(); callback.current('floor', floorId); },
+        );
+        e.entranceMarkers.setHighlightedFloors(
+          highlightedFloorIdsRef.current,
+          focusedFloorIdRef.current,
         );
         e.renderer.domElement.setAttribute('aria-label',
           `${data.venues.find(venue => venue.id === view.venueId)?.name ?? '食堂'}建筑外观，点击入口或使用左侧列表进入食堂，可拖动缩放`);
@@ -1140,6 +1164,9 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       e.renderer.shadowMap.needsUpdate = true;
     }
   }, [ninanMeal]);
+  useEffect(() => {
+    engine.current?.entranceMarkers?.setHighlightedFloors(highlightedFloorIds, focusedFloorId);
+  }, [highlightedFloorIds, focusedFloorId, view.level, view.venueId]);
   useEffect(() => {
     engine.current?.stallSelection?.select(selectedStall);
     engine.current?.content.traverse((obj) => {

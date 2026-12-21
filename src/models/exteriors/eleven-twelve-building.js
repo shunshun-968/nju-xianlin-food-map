@@ -1336,9 +1336,10 @@ export function createBuilding() {
     entryMeshes,
     setSelected(id) {
       for (const [key, o] of highlights) {
-        o.material.color.set(key === id ? "#e2ac57" : "#a4ad94");
-        o.material.emissive.set(key === id ? "#d59b40" : "#000000");
-        o.material.emissiveIntensity = key === id ? 0.45 : 0;
+        const active = id instanceof Set ? id.has(key) : key === id;
+        o.material.color.set(active ? "#e2ac57" : "#a4ad94");
+        o.material.emissive.set(active ? "#d59b40" : "#000000");
+        o.material.emissiveIntensity = active ? 0.45 : 0;
       }
     },
     dispose() {

@@ -48,6 +48,19 @@
 .campus-venue-model.is-highlighted .campus-venue-model-image {
   filter: drop-shadow(0 0 var(--campus-model-glow-size) var(--campus-model-accent));
 }
+.geo-venue.is-search-highlighted .campus-venue-model {
+  --campus-model-halo: #ffce6b;
+  --campus-model-accent: #e0911f;
+}
+.geo-venue.is-search-highlighted .campus-venue-model[data-model-theme='night'] {
+  --campus-model-halo: #ffd070;
+  --campus-model-accent: #f3b349;
+}
+.geo-venue.is-search-highlighted .campus-venue-model-image {
+  filter:
+    drop-shadow(0 0 calc(var(--campus-model-glow-size) * 1.45) var(--campus-model-accent))
+    drop-shadow(0 0 calc(var(--campus-model-glow-size) * 0.7) var(--campus-model-halo));
+}
 .campus-venue-model[data-model-theme='night'] {
   --campus-model-halo: #e6b56e;
   --campus-model-accent: #e6c499;

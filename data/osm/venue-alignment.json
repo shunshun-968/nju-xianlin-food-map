@@ -6,8 +6,8 @@
   "venues": [
     {
       "venueId": "v-yifu",
-      "name": "逸夫楼快餐售卖点",
-      "catalogName": "逸夫楼快餐售卖点",
+      "name": "逸夫楼休闲食坊",
+      "catalogName": "逸夫楼休闲食坊",
       "sourceImage": "name=逸夫楼 逸夫楼快餐售卖点.png",
       "referenceOsmId": "way/187964910",
       "markedPixel": [
@@ -58,7 +58,7 @@
           "vertex": 5
         }
       ],
-      "placementNote": "蓝色 × 对应逸夫楼北侧的定位位置；快餐售卖点位于室内。",
+      "placementNote": "蓝色 × 对应逸夫楼北侧的定位位置；休闲食坊位于室内。",
       "sourceSha256": "2ae61ba5120ed10eaed03b663a5d6a950e0ae07831117d70e75387e2947f173f",
       "sourceImageSize": [
         939,

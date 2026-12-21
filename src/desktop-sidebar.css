@@ -9,7 +9,7 @@
   .floating-shell:is(.view-campus, .view-building, .view-floor) .sidebar {
     padding: 16px;
     border: 1px solid #ede7f1;
-    border-radius: 22px;
+    border-radius: 10px;
     background: #fffefdf7;
     box-shadow: 0 8px 30px #41235512;
     font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
@@ -22,7 +22,7 @@
     padding: 20px;
     margin: 0 0 18px;
     border: 0;
-    border-radius: 15px;
+    border-radius: 8px;
     background: #4b2b64;
     color: #fff7ee;
   }
@@ -50,7 +50,7 @@
   .floating-shell.view-campus .search {
     height: 44px;
     padding: 0 12px;
-    border-radius: 12px;
+    border-radius: 6px;
     border-color: #ede7f1;
     background: #fbf9fc;
     color: #9a87a7;
@@ -66,13 +66,13 @@
     margin: 12px 0 20px;
     padding: 4px;
     gap: 4px;
-    border-radius: 11px;
+    border-radius: 6px;
     background: #f3eef7;
   }
   .floating-shell.view-campus .filters button {
     height: auto;
     padding: 8px 5px;
-    border-radius: 8px;
+    border-radius: 4px;
     font-size: 11px;
     font-weight: 400;
     color: #8d7b99;
@@ -92,7 +92,7 @@
     margin: 0 0 8px;
     gap: 11px;
     border: 1px solid #ede7f1;
-    border-radius: 13px;
+    border-radius: 6px;
     background: white;
   }
   .floating-shell.view-campus .venue-card:is(:hover, :focus-visible, .is-highlighted) {
@@ -103,7 +103,7 @@
   .floating-shell.view-campus .venue-icon {
     width: 39px;
     height: 43px;
-    border-radius: 11px;
+    border-radius: 6px;
     background: #eee5f6;
     color: #7f559c;
   }
@@ -140,7 +140,7 @@
     margin-top: 12px;
     padding: 11px;
     border: 0;
-    border-radius: 11px;
+    border-radius: 6px;
     background: #f7f3fa;
   }
   .floating-shell.view-campus .mini-spark {

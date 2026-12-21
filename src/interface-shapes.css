@@ -148,5 +148,5 @@
 
 .app.floating-shell .detail-panel,
 .app.floating-shell .detail-panel :is(.photo-placeholder, .review-placeholder, .detail-top button) {
-  border-radius: 6px;
+  border-radius: 4px;
 }

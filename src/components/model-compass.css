@@ -25,7 +25,7 @@
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: 14px;
+  border-radius: 7px;
   color: inherit;
   cursor: grab;
   pointer-events: auto;
@@ -94,7 +94,7 @@
   transform: translateX(-50%);
   padding: 3px 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--paper);
   color: var(--muted);
   font-size: 9px;

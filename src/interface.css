@@ -91,7 +91,7 @@ input:focus-visible {
   color: #fff7e9;
   font-family: 'STKaiti', 'KaiTi', serif;
   font-size: 28px;
-  border-radius: 14px 14px 14px 4px;
+  border-radius: 7px 7px 7px 2px;
   box-shadow: 0 4px 10px #4b2b6415;
 }
 .brand-mark > span {
@@ -128,7 +128,7 @@ input:focus-visible {
   align-self: center;
   height: 40px;
   padding: 0 17px;
-  border-radius: 11px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted);
   font-size: 13px;
@@ -178,7 +178,7 @@ input:focus-visible {
   padding: 16px;
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: 10px;
   box-shadow: 0 5px 24px #41235504;
   z-index: 2;
 }
@@ -189,7 +189,7 @@ input:focus-visible {
   flex-shrink: 0;
   padding: 20px;
   margin-bottom: 18px;
-  border-radius: 15px;
+  border-radius: 8px;
   background: var(--purple-dark);
   color: #fff7ee;
 }
@@ -266,7 +266,7 @@ input:focus-visible {
   height: 44px;
   border: 1px solid var(--line);
   padding: 0 12px;
-  border-radius: 12px;
+  border-radius: 6px;
   color: #9a87a7;
   background: #fbf9fc;
   transition:
@@ -297,7 +297,7 @@ input:focus-visible {
   width: 19px;
   height: 21px;
   border: 1px solid #e3dae9;
-  border-radius: 4px;
+  border-radius: 3px;
   color: #a08aaa;
   font-size: 11px;
 }
@@ -307,7 +307,7 @@ input:focus-visible {
   background: transparent;
   color: var(--muted);
   padding: 4px;
-  border-radius: 5px;
+  border-radius: 3px;
 }
 .search-clear:hover {
   background: var(--purple-soft);
@@ -318,14 +318,14 @@ input:focus-visible {
   gap: 4px;
   padding: 4px;
   margin: 12px 0 20px;
-  border-radius: 11px;
+  border-radius: 6px;
   background: #f3eef7;
 }
 .filters button {
   flex: 1;
   padding: 8px 5px;
   font-size: 11px;
-  border-radius: 8px;
+  border-radius: 4px;
   background: transparent;
   color: #8d7b99;
   white-space: nowrap;
@@ -380,7 +380,7 @@ input:focus-visible {
   margin-bottom: 8px;
   background: white;
   border: 1px solid #ede7f1;
-  border-radius: 13px;
+  border-radius: 6px;
   text-align: left;
 }
 .venue-card:hover {
@@ -395,7 +395,7 @@ input:focus-visible {
   flex-shrink: 0;
   width: 39px;
   height: 43px;
-  border-radius: 11px;
+  border-radius: 6px;
   background: #eee5f6;
   color: #7f559c;
 }
@@ -441,7 +441,7 @@ input:focus-visible {
   gap: 10px;
   align-items: center;
   margin-top: 12px;
-  border-radius: 11px;
+  border-radius: 6px;
   padding: 11px;
   background: #f7f3fa;
 }
@@ -466,7 +466,7 @@ input:focus-visible {
   overflow: hidden;
   background: #f0f0e7;
   border: 1px solid #ddd6e3;
-  border-radius: 22px;
+  border-radius: 10px;
 }
 .scene {
   position: absolute;
@@ -489,7 +489,7 @@ input:focus-visible {
   background: #fffefdf2;
   color: #765b88;
   border: 1px solid #ffffffd9;
-  border-radius: 12px;
+  border-radius: 6px;
   font-size: 11px;
   box-shadow: 0 3px 16px #3b224a08;
   max-width: calc(100% - 40px);
@@ -560,7 +560,7 @@ input:focus-visible {
   padding: 5px;
   background: #fffefdf5;
   border: 1px solid #ffffff;
-  border-radius: 14px;
+  border-radius: 7px;
   box-shadow: 0 4px 20px #44234f0a;
 }
 .map-tools button {
@@ -570,7 +570,7 @@ input:focus-visible {
   height: 38px;
   background: transparent;
   color: #846496;
-  border-radius: 9px;
+  border-radius: 5px;
 }
 .map-tools button:hover {
   color: var(--purple);
@@ -596,7 +596,7 @@ input:focus-visible {
   gap: 7px;
   padding: 9px 12px;
   border: 1px solid #ffffffb3;
-  border-radius: 9px;
+  border-radius: 5px;
   background: #fffefdde;
   color: #897790;
   font-size: 9px;
@@ -622,7 +622,7 @@ input:focus-visible {
   background: #fffefdf5;
   color: #80608f;
   border: 1px solid #ffffff;
-  border-radius: 10px;
+  border-radius: 5px;
   padding: 10px 13px;
   font-size: 11px;
   box-shadow: 0 3px 12px #44234f07;
@@ -668,7 +668,7 @@ input:focus-visible {
   border: 1px solid #e8dcee;
   color: var(--purple);
   padding: 11px 13px;
-  border-radius: 10px;
+  border-radius: 5px;
   font-size: 12px;
   text-align: left;
 }
@@ -684,7 +684,7 @@ input:focus-visible {
   background: #efe6f6;
   color: #8b679f;
   padding: 5px 8px;
-  border-radius: 5px;
+  border-radius: 3px;
 }
 .venue-description p {
   color: #908296;
@@ -701,7 +701,7 @@ input:focus-visible {
   text-align: left;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 6px;
   padding: 15px 12px;
   margin-bottom: 9px;
 }
@@ -715,7 +715,7 @@ input:focus-visible {
   place-items: center;
   width: 45px;
   height: 48px;
-  border-radius: 10px;
+  border-radius: 5px;
   background: #eee5f5;
   color: var(--purple);
   font-weight: 500;
@@ -762,7 +762,7 @@ input:focus-visible {
   scrollbar-color: #d7c4e2 transparent;
   background: var(--paper);
   border: 1px solid #eee4f4;
-  border-radius: 19px;
+  border-radius: 10px;
   padding: 20px;
   box-shadow: 0 16px 60px #41235522;
   transform-origin: center bottom;
@@ -838,7 +838,7 @@ input:focus-visible {
   flex-direction: column;
   overflow: hidden;
   border: 1px dashed #d9c4e5;
-  border-radius: 12px;
+  border-radius: 6px;
   color: #9f7cb4;
   background: #f4ecf8;
 }
@@ -925,7 +925,7 @@ input:focus-visible {
   background: #f7f2fa;
   margin-top: 20px;
   padding: 15px;
-  border-radius: 11px;
+  border-radius: 6px;
 }
 .review-placeholder strong {
   font-size: 12px;
@@ -959,7 +959,7 @@ input:focus-visible {
 .scene-error {
   padding: 25px;
   background: white;
-  border-radius: 13px;
+  border-radius: 6px;
 }
 .scene-error p,
 .empty-state {
@@ -990,7 +990,7 @@ input:focus-visible {
   background: var(--paper);
   padding: 40px;
   border: 1px solid #fff;
-  border-radius: 24px;
+  border-radius: 10px;
   box-shadow: 0 22px 80px #2c173d2b;
 }
 .modal-close {
@@ -1024,7 +1024,7 @@ input:focus-visible {
   background: var(--purple);
   color: white;
   padding: 13px 18px;
-  border-radius: 10px;
+  border-radius: 5px;
   font-size: 12px;
   margin-top: 16px;
 }
@@ -1080,7 +1080,7 @@ input:focus-visible {
   .sidebar {
     width: 304px;
     padding: 13px;
-    border-radius: 18px;
+    border-radius: 9px;
   }
   .sidebar-top {
     padding: 18px;
@@ -1132,7 +1132,7 @@ input:focus-visible {
     width: 34px;
     height: 37px;
     font-size: 22px;
-    border-radius: 11px 11px 11px 3px;
+    border-radius: 6px 6px 6px 2px;
   }
   .brand strong {
     font-size: 17px;
@@ -1164,7 +1164,7 @@ input:focus-visible {
     height: 50%;
     flex: 1 1 50%;
     min-height: 290px;
-    border-radius: 17px;
+    border-radius: 8px;
   }
   .sidebar {
     width: 100%;
@@ -1172,7 +1172,7 @@ input:focus-visible {
     flex: 1 1 50%;
     min-height: 310px;
     padding: 12px;
-    border-radius: 17px;
+    border-radius: 8px;
   }
   .sidebar-top {
     padding: 0;
@@ -1207,7 +1207,7 @@ input:focus-visible {
   .search {
     height: 37px;
     font-size: 11px;
-    border-radius: 9px;
+    border-radius: 5px;
   }
   .search input {
     font-size: 11px;
@@ -1237,7 +1237,7 @@ input:focus-visible {
   .venue-icon {
     width: 33px;
     height: 37px;
-    border-radius: 9px;
+    border-radius: 5px;
   }
   .venue-icon svg {
     width: 21px;
@@ -1255,7 +1255,7 @@ input:focus-visible {
     top: 12px;
     font-size: 9px;
     padding: 9px 10px;
-    border-radius: 9px;
+    border-radius: 5px;
     max-width: calc(100% - 24px);
   }
   .breadcrumbs button {
@@ -1273,7 +1273,7 @@ input:focus-visible {
     right: 12px;
     top: 52%;
     padding: 3px;
-    border-radius: 11px;
+    border-radius: 6px;
   }
   .map-tools button {
     width: 29px;
@@ -1293,7 +1293,7 @@ input:focus-visible {
     gap: 5px;
     font-size: 7px;
     padding: 8px;
-    border-radius: 7px;
+    border-radius: 4px;
   }
   .legend-line {
     margin-left: 3px;
@@ -1301,7 +1301,7 @@ input:focus-visible {
   .style-toggle {
     font-size: 9px;
     padding: 8px 9px;
-    border-radius: 8px;
+    border-radius: 4px;
     gap: 5px;
   }
   .style-toggle svg {
@@ -1353,7 +1353,7 @@ input:focus-visible {
     width: auto;
     max-height: 76dvh;
     padding: 19px;
-    border-radius: 22px;
+    border-radius: 10px;
     box-shadow: 0 -12px 70px #41235530;
   }
   .photo-placeholder {
@@ -1361,7 +1361,7 @@ input:focus-visible {
   }
   .about-modal {
     padding: 29px;
-    border-radius: 19px;
+    border-radius: 10px;
   }
   .about-modal h2 {
     font-size: 25px;

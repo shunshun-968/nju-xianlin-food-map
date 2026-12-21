@@ -196,7 +196,7 @@
   color: #514265;
   background: #fffefa;
   border: 1px solid #d5d6cd;
-  border-radius: 7px;
+  border-radius: 4px;
   padding: 7px 12px;
   cursor: pointer;
   font: inherit;
@@ -217,7 +217,7 @@
   color: #4c5553;
   background: #fffefaeb;
   padding: 4px 9px;
-  border-radius: 5px;
+  border-radius: 3px;
   pointer-events: none;
 }
 .osm-attribution {

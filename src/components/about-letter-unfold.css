@@ -24,7 +24,7 @@
 .about-env-back {
   position: absolute;
   inset: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: linear-gradient(160deg, var(--env-inside), var(--env-body));
   border: 1px solid var(--env-border);
   box-shadow:
@@ -67,7 +67,7 @@
   position: absolute;
   inset: 0;
   z-index: 3;
-  border-radius: 6px;
+  border-radius: 4px;
   overflow: hidden;
   pointer-events: none;
 }

@@ -65,7 +65,7 @@ export function CampusVenueName({ label, touchHint = false }: Props) {
           y={-item.height / 2}
           width={item.width}
           height={item.height}
-          rx={Math.min(11, item.height / 2)}
+          rx={Math.min(5, item.height / 2)}
         />
         {item.lines.map((line, index) => {
           const hint = display.touchHint && index === item.lines.length - 1;

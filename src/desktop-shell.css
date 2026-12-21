@@ -15,7 +15,7 @@
     height: 64px;
     padding: 0 20px;
     gap: 32px;
-    border-radius: 16px;
+    border-radius: 8px;
     background: #fffefb;
     border-color: #e5e0e7;
     box-shadow: 0 2px 12px #302b3405;
@@ -27,7 +27,7 @@
   .floating-shell:is(.view-campus, .view-building, .view-floor) .brand-mark {
     width: 38px;
     height: 40px;
-    border-radius: 10px 10px 10px 3px;
+    border-radius: 5px 5px 5px 2px;
     font-size: 26px;
     box-shadow: none;
   }
@@ -57,7 +57,7 @@
   .floating-shell:is(.view-campus, .view-building, .view-floor) .header-nav button {
     height: 36px;
     padding: 0 14px;
-    border-radius: 8px;
+    border-radius: 4px;
     font-size: 13px;
   }
   .floating-shell:is(.view-campus, .view-building, .view-floor) .header-nav .nav-active {
@@ -78,7 +78,7 @@
     width: 32px;
     height: 36px;
     background: transparent;
-    border-radius: 8px;
+    border-radius: 4px;
     color: #716976;
   }
   .floating-shell:is(.view-campus, .view-building, .view-floor) .header-collapse svg {
@@ -98,7 +98,7 @@
     display: flex;
     background: #fffefb;
     border: 1px solid #e5e0e7;
-    border-radius: 8px;
+    border-radius: 4px;
     font-size: 12px;
     color: #5b3d70;
   }
@@ -131,7 +131,7 @@
   }
   .floating-shell:is(.view-campus, .view-building, .view-floor) .sidebar {
     padding: 20px;
-    border-radius: 18px;
+    border-radius: 9px;
     border-color: #e5e0e7;
     background: #fffefb;
     box-shadow: 0 8px 28px #302b340a;
@@ -146,7 +146,7 @@
     padding: 18px;
     margin-bottom: 18px;
     border: 0;
-    border-radius: 12px;
+    border-radius: 6px;
     background: #4b2b64;
     color: #fff9f1;
   }
@@ -169,7 +169,7 @@
     height: 64px;
     right: -23px;
     border-color: #e5e0e7;
-    border-radius: 0 9px 9px 0;
+    border-radius: 0 4px 4px 0;
     background: #fffefb;
     color: #5b3d70;
     box-shadow: 4px 2px 10px #302b3405;
@@ -211,7 +211,7 @@
     justify-content: center;
     padding: 0;
     border: 0;
-    border-radius: 0 0 8px 8px;
+    border-radius: 0 0 5px 5px;
     background: #f5eef8e8;
   }
   .floating-shell:is(.view-campus, .view-building, .view-floor) .header-reveal span {
@@ -224,7 +224,7 @@
     width: 14px;
     height: 104px;
     right: -13px;
-    border-radius: 0 7px 7px 0;
+    border-radius: 0 4px 4px 0;
   }
   .floating-shell:is(.view-campus, .view-building, .view-floor) .sidebar-handle .ui-icon {
     width: 12px;

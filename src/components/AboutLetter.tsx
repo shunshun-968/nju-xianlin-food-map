@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { UiIcon } from './UiIcon';
 import { PaperUnfold } from './PaperUnfold';
+import { DeskLamp } from './DeskLamp';
 import { LoadingProgress } from './LoadingProgress';
 import { aboutLetterAssets } from '../lib/about-letter-assets';
 import './about-letter.css';
@@ -11,12 +12,13 @@ type Props = {
   night: boolean;
 };
 
-/** 原图笔迹先解码为透明图片，准备完毕后才挂载信纸与展开动画。 */
+/** 原图笔迹先解码为透明图片，准备完毕后才挂载信纸、展开动画与右上角暖光台灯。 */
 export function AboutLetter({ dialogRef, onClose, night }: Props) {
   const [assets, setAssets] = useState(aboutLetterAssets.peek);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [closing, setClosing] = useState(false);
+  const [lampLit, setLampLit] = useState(true);
   const closeTimer = useRef<number | null>(null);
   const progress = useSyncExternalStore(aboutLetterAssets.subscribe, aboutLetterAssets.getProgress);
 
@@ -61,7 +63,7 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
 
   return (
     <div
-      className={`about-letter-backdrop${night ? ' is-night' : ''}${closing ? ' is-closing' : ''}`}
+      className={`about-letter-backdrop${night ? ' is-night' : ''}${lampLit ? ' is-lamp-lit' : ' is-lamp-off'}${closing ? ' is-closing' : ''}`}
       onClick={requestClose}
     >
       <section
@@ -107,11 +109,13 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
           ) : (
             <div className="about-letter-unfold-stage">
               <PaperUnfold />
+              <div className="about-letter-ambient-pool" aria-hidden="true" />
               <div className="about-letter-paper-wrap">
                 <div className="about-letter-paper">
                   <div className="about-letter-texture" aria-hidden="true" />
                   <div className="about-letter-folds" aria-hidden="true" />
                   <div className="about-letter-wrinkles" aria-hidden="true" />
+                  <div className="about-letter-light-pool" aria-hidden="true" />
                   <img
                     className="about-letter-handwriting"
                     src={assets.inkUrl}
@@ -120,8 +124,11 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
                     alt="开发者写给使用者的一封手写信，讲述仙林食光的初衷、感谢参与资料收集的同学，并希望大家每天好好吃饭。保留原图的完整笔迹、日期和署名。"
                     draggable={false}
                   />
+                  <div className="about-letter-beam-cone" aria-hidden="true" />
+                  <div className="about-letter-grain" aria-hidden="true" />
                 </div>
               </div>
+              <DeskLamp lit={lampLit} onToggle={() => setLampLit((value) => !value)} />
             </div>
           )}
         </div>

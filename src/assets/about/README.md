@@ -6,7 +6,7 @@
 
 网页使用独立的 `paper-fiber-runtime.jpg`（290,780 字节），由原图无损优化为渐进式 JPEG；解码后的 RGB 像素与 ICC 色彩配置均保持一致，不降低质量、尺寸或纤维细节。CSS 与加载器引用同一份运行时图片，原始 `paper-fiber-original.jpg`（312,862 字节）保留不动。
 
-`handwritten-letter-ink.webp` 是原信的透明墨迹衍生图（1010 × 1030，90,228 字节），按原 SVG 的同一可见区域（34,342 起的 1010 × 1030 区域）提取正文及落款，排除笔记软件工具栏、页面分隔和页码控件。离线提取沿用原笔迹 alpha 公式，无损保存，源文件字迹、行序、标点和落款均保留。网页不再下载 475,745 字节的原信、在手机主线程遍历百万像素和同步编码 Base64 PNG，避免首开停顿；也不再对未就绪的图片运行 SVG 颜色矩阵，避免整块黑框。原图仍原样保存。
+`handwritten-letter-ink.webp` 是原信的透明墨迹衍生图，提取 12.1 正文与日期，并按原图比例将底部落款「顺顺」替换为 `handwritten-signature-source.png`（来自 10.27 原手写信的「顺顺」笔迹），排除笔记软件工具栏、页面分隔和页码控件。离线提取统一沿用 `extractLetterInk` 笔迹 alpha 公式，无损保存，源文件字迹、行序、标点和落款均自然衔接。网页不再下载原信或在手机主线程遍历百万像素。
 
 更换信件时，用 `npx tsx scripts/assets/prepare-about-letter.ts` 重新准备墨迹。该离线工具使用 Sharp，可用 `SHARP_MODULE` 指向本机工具包；无需增加浏览器依赖或每次构建重新提取。算法独立于 `scripts/assets/letter-ink.ts`，与先前客户端版本相同，不收细笔画。
 

@@ -1,12 +1,18 @@
-/* 原信、纸面、折痕独立分层；两种主题共用固定轮廓和排版。 */
+/* 原信、纸面、折痕、台灯光影独立分层；日夜皆带南大暮紫暖钨台灯氛围，清晰可辨。 */
 .app.floating-shell .about-letter-backdrop {
-  --letter-environment: #efeee9;
-  --letter-heading: #746b7e;
-  --letter-paper: #f4eee3;
-  --letter-light: #fffef6f2;
-  --letter-shade: #746c842b;
-  --letter-shadow-near: #39333d26;
-  --letter-shadow-far: #39333d20;
+  --letter-environment: #292038;
+  --letter-heading: #e4d8ef;
+  --letter-paper: #efe6d6;
+  --letter-paper-unlit: #cbc1cc;
+  --letter-light-core: #fff9e2;
+  --letter-light-mid: #fce2a2;
+  --letter-light-edge: #ebb867;
+  --letter-shade: #4c3b6248;
+  --letter-shadow-near: #140d2148;
+  --letter-shadow-far: #0e08195c;
+  --letter-pool-opacity: 0.9;
+  --letter-ambient-opacity: 0.78;
+  --letter-beam-opacity: 0.34;
   --env-body: #e7dccb;
   --env-flap: #efe6d7;
   --env-inside: #d5c6b1;
@@ -21,11 +27,23 @@
   justify-content: center;
   padding: 0;
   overflow: hidden;
-  background: #efeee965;
-  backdrop-filter: blur(12px) saturate(0.7);
-  -webkit-backdrop-filter: blur(12px) saturate(0.7);
+  /* 白天采用通透暮紫书房氛围遮罩，衬托台灯暖黄光斑且保留底层地图微光（灯罩上方保持深邃暮色）。 */
+  background:
+    radial-gradient(ellipse 56% 52% at 48% 54%, rgba(255, 206, 118, 0.2), transparent 64%),
+    radial-gradient(ellipse 92% 84% at 46% 52%, rgba(74, 56, 98, 0.66), rgba(32, 24, 46, 0.82) 78%);
+  backdrop-filter: blur(12px) saturate(0.82);
+  -webkit-backdrop-filter: blur(12px) saturate(0.82);
   animation: about-letter-fade 240ms ease-out both;
-  transition: opacity 250ms ease;
+  transition:
+    opacity 250ms ease,
+    background 420ms ease;
+}
+.app.floating-shell .about-letter-backdrop.is-lamp-off {
+  background: radial-gradient(
+    ellipse 92% 84% at 48% 50%,
+    rgba(66, 56, 82, 0.56),
+    rgba(30, 24, 40, 0.72) 80%
+  );
 }
 .app.floating-shell .about-letter-backdrop.is-closing {
   opacity: 0;
@@ -40,13 +58,14 @@
   align-items: center;
   max-height: 100%;
   min-width: 0;
-  padding: 56px 14px;
+  padding: 64px 18px 40px;
   border: 0;
   border-radius: 0;
   outline: none;
   background: transparent;
   box-shadow: none;
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
@@ -90,23 +109,84 @@
   color: var(--letter-heading);
   pointer-events: auto;
 }
+
+/* 溢出到纸张周围背景的暖黄椭圆光池（光束只从灯口向左下方漫射，灯罩上方保持静谧暗部） */
+.about-letter-ambient-pool {
+  position: absolute;
+  inset: -16px -64px -150px -165px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 64% 58% at 46% 56%,
+      rgba(255, 224, 144, 0.72) 0%,
+      rgba(246, 184, 86, 0.46) 44%,
+      rgba(226, 138, 62, 0.2) 68%,
+      transparent 84%
+    ),
+    radial-gradient(
+      ellipse 34% 28% at 66% 32%,
+      rgba(255, 242, 198, 0.44) 0%,
+      rgba(255, 206, 116, 0.18) 56%,
+      transparent 82%
+    );
+  transform: rotate(-24deg);
+  filter: blur(26px);
+  opacity: var(--letter-ambient-opacity);
+  transition:
+    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 460ms ease;
+}
+.is-lamp-off .about-letter-ambient-pool {
+  opacity: 0;
+}
+
 .about-letter-paper-wrap {
   position: relative;
+  z-index: 1;
   width: 100%;
-  filter: drop-shadow(0 1px 1px var(--letter-shadow-near))
-    drop-shadow(2px 7px 9px var(--letter-shadow-far));
+  /* 光源在右上方，因此纸张投影自然朝左下偏移 */
+  filter: drop-shadow(-2px 3px 3px var(--letter-shadow-near))
+    drop-shadow(-10px 18px 26px var(--letter-shadow-far));
+  transition: filter 420ms ease;
 }
+.is-lamp-off .about-letter-paper-wrap {
+  filter: drop-shadow(0 2px 3px rgba(14, 10, 22, 0.28))
+    drop-shadow(0 10px 20px rgba(14, 10, 22, 0.26));
+}
+
 .about-letter-paper {
   position: relative;
   isolation: isolate;
-  padding: 30px 26px 35px;
+  padding: 34px 28px 36px;
+  /* 底层模拟台灯斜照纸面：从右上灯口向中央偏左下铺开浓郁奶油金光斑，远离光束的左上与极右下沉入暮紫暗影 */
   background:
-    radial-gradient(ellipse 110% 90% at 0% 0%, var(--letter-light), transparent 74%),
-    linear-gradient(135deg, transparent 24%, var(--letter-shade) 100%), var(--letter-paper);
+    radial-gradient(
+      ellipse 78% 70% at 56% 42%,
+      var(--letter-light-core) 0%,
+      var(--letter-light-mid) 44%,
+      var(--letter-light-edge) 72%,
+      transparent 96%
+    ),
+    radial-gradient(
+      ellipse 72% 66% at 36% 66%,
+      rgba(255, 224, 144, 0.68) 0%,
+      rgba(238, 174, 88, 0.3) 56%,
+      transparent 90%
+    ),
+    linear-gradient(142deg, rgba(58, 42, 82, 0.36) 0%, transparent 30%, var(--letter-shade) 100%),
+    var(--letter-paper-unlit);
   /* 原 SVG 随 CSS 内联，保持轮廓不变，避免打开信件时再等待独立请求。 */
   -webkit-mask: url('../assets/about/paper-edge-mask.svg?inline') center / 100% 100% no-repeat;
   mask: url('../assets/about/paper-edge-mask.svg?inline') center / 100% 100% no-repeat;
+  transition: background 420ms ease;
 }
+.is-lamp-off .about-letter-paper {
+  background:
+    radial-gradient(ellipse 110% 90% at 0% 0%, #fffef6e8, transparent 74%),
+    linear-gradient(135deg, transparent 24%, #746c842b 100%), var(--letter-paper);
+}
+
 .about-letter-texture {
   position: absolute;
   inset: 0;
@@ -128,22 +208,13 @@
     linear-gradient(
       93deg,
       transparent 43.5%,
-      #796c5e12 46.6%,
-      #fffdf44a 47.1%,
-      #bcb3a314 47.8%,
+      #796c5e14 46.6%,
+      #fffdf452 47.1%,
+      #bcb3a316 47.8%,
       transparent 50%
     ),
-    linear-gradient(177deg, transparent 46%, #8274640d 48.2%, #fffdf533 48.7%, transparent 50.2%),
-    linear-gradient(43deg, transparent 12%, #796d5f09 13.4%, #fffdf32e 14.1%, transparent 17%);
-}
-.about-letter-handwriting {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 644 / 646;
-  z-index: 1;
-  overflow: hidden;
+    linear-gradient(177deg, transparent 46%, #8274640f 48.2%, #fffdf536 48.7%, transparent 50.2%),
+    linear-gradient(43deg, transparent 12%, #796d5f0b 13.4%, #fffdf330 14.1%, transparent 17%);
 }
 .about-letter-wrinkles {
   position: absolute;
@@ -153,11 +224,134 @@
   opacity: 0.76;
   pointer-events: none;
 }
+
+/* 纸面主光斑与边缘冷暮暗角：位于墨迹下方，拉大受光区与暗部对比同时保证全部手写字锐利清晰 */
+.about-letter-light-pool {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--letter-pool-opacity);
+  background:
+    /* 左上角与极右下角处于光束外的柔和暮紫阴影，形成类似 P1 的清晰弧形受光边界 */
+    radial-gradient(ellipse 56% 48% at 0% 0%, rgba(50, 35, 76, 0.44) 0%, transparent 78%),
+    radial-gradient(ellipse 46% 44% at 100% 100%, rgba(40, 26, 66, 0.42) 0%, transparent 74%),
+    radial-gradient(ellipse 36% 32% at 100% 0%, rgba(44, 30, 70, 0.28) 0%, transparent 70%),
+    /* 右上灯口至中下方的斜向暖金光斑增强 */
+    radial-gradient(
+      ellipse 68% 60% at 50% 48%,
+      rgba(255, 250, 228, 0.62) 0%,
+      rgba(255, 224, 146, 0.34) 50%,
+      rgba(232, 166, 80, 0.18) 74%,
+      transparent 94%
+    );
+  transition: opacity 420ms ease;
+}
+.is-lamp-off .about-letter-light-pool {
+  opacity: 0;
+}
+
+.about-letter-handwriting {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 644 / 646;
+  z-index: 1;
+  overflow: hidden;
+}
+
+/* 极轻盈的体积光束层：从右上灯口斜向漫射出一缕暖光空气感，不糊墨迹 */
+.about-letter-beam-cone {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: var(--letter-beam-opacity);
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(
+      ellipse 68% 54% at 78% 12%,
+      rgba(255, 244, 206, 0.72) 0%,
+      rgba(255, 214, 130, 0.34) 44%,
+      rgba(240, 174, 84, 0.1) 74%,
+      transparent 94%
+    ),
+    conic-gradient(
+      from 176deg at 88% 6%,
+      transparent 0deg,
+      rgba(255, 234, 174, 0.38) 20deg,
+      rgba(255, 218, 134, 0.44) 44deg,
+      rgba(244, 182, 92, 0.22) 66deg,
+      transparent 86deg
+    );
+  transition: opacity 420ms ease;
+}
+.is-lamp-off .about-letter-beam-cone {
+  opacity: 0;
+}
+
+/* 模拟 P1 灯光边缘的细腻胶片/纸面微颗粒，消除大面积渐变色带 */
+.about-letter-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.085;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+}
+
+/* 右上角极简暮紫暖钨台灯 */
+.app.floating-shell .about-letter-lamp {
+  position: absolute;
+  top: -34px;
+  right: -40px;
+  z-index: 4;
+  width: 214px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  transform-origin: 85% 24%;
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 260ms ease;
+}
+.about-letter-lamp-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.about-letter-lamp .about-lamp-glow-layer {
+  opacity: 1;
+  transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.about-letter-lamp.is-off .about-lamp-glow-layer {
+  opacity: 0;
+}
+.app.floating-shell .about-letter-lamp:focus-visible {
+  outline: 2px solid #f7d996;
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+@media (hover: hover) {
+  .app.floating-shell .about-letter-lamp:hover {
+    transform: translateY(-2px) rotate(-1.2deg);
+  }
+  .app.floating-shell .about-letter-lamp:active {
+    transform: translateY(1px) scale(0.985);
+  }
+}
+
 .app.floating-shell .about-letter-close {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
-  z-index: 5;
+  z-index: 8;
   display: grid;
   place-items: center;
   width: 44px;
@@ -165,17 +359,20 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: transparent;
+  background: rgba(34, 24, 52, 0.34);
   box-shadow: none;
   color: var(--letter-heading);
   cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
 }
 .about-letter-close::before {
   content: '';
   position: absolute;
   inset: 2px;
   border-radius: 50%;
-  background: var(--purple-soft);
+  background: rgba(255, 224, 158, 0.16);
   opacity: 0;
   transition: opacity 160ms ease;
 }
@@ -183,42 +380,68 @@
   position: relative;
 }
 .app.floating-shell .about-letter-close:focus-visible {
-  outline: 2px solid var(--purple);
+  outline: 2px solid #f7d996;
   outline-offset: -2px;
-  color: var(--purple-dark);
+  color: #fff6dc;
 }
 @media (hover: hover) {
   .about-letter-close:hover::before {
     opacity: 1;
   }
   .app.floating-shell .about-letter-close:hover {
-    color: var(--purple-dark);
+    color: #fff6dc;
   }
 }
+
+/* 夜间模式：更深邃静谧的南大午夜紫黑背景 + 更炽暖浓郁的台灯光斑对比 */
 .app.floating-shell .about-letter-backdrop.is-night {
-  --letter-environment: #242329;
-  --letter-heading: #bdb2c8;
+  --letter-environment: #161024;
+  --letter-heading: #e1d4ec;
   --letter-paper: #cdc5b6;
-  --letter-light: #fff0cceb;
-  --letter-shade: #50495826;
-  --letter-shadow-near: #08070d55;
-  --letter-shadow-far: #08070d45;
+  --letter-paper-unlit: #a79db1;
+  --letter-light-core: #fff6d4;
+  --letter-light-mid: #f7d486;
+  --letter-light-edge: #e0a454;
+  --letter-shade: #2d1f4466;
+  --letter-shadow-near: #07040e6e;
+  --letter-shadow-far: #05030b80;
+  --letter-pool-opacity: 1;
+  --letter-ambient-opacity: 0.94;
+  --letter-beam-opacity: 0.42;
   --env-body: #cbbda9;
   --env-flap: #d8ccb8;
   --env-inside: #b4a38d;
   --env-pocket: #c6b7a2;
   --env-pocket-side: #beae98;
   --env-border: rgba(74, 59, 44, 0.34);
-  /* 与加入手写信前的夜间 .modal-backdrop 完全一致。 */
-  background: #17131f80;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-}
-.is-night .about-letter-paper {
   background:
-    radial-gradient(ellipse 105% 92% at 4% 2%, var(--letter-light), transparent 68%),
-    linear-gradient(135deg, transparent 25%, var(--letter-shade) 100%), var(--letter-paper);
+    radial-gradient(ellipse 56% 52% at 46% 56%, rgba(255, 196, 100, 0.16), transparent 64%),
+    radial-gradient(ellipse 90% 82% at 46% 52%, rgba(44, 30, 69, 0.8), rgba(14, 10, 24, 0.92) 78%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
+.app.floating-shell .about-letter-backdrop.is-night.is-lamp-off {
+  background: #17131f80;
+}
+.is-night .about-letter-light-pool {
+  background:
+    radial-gradient(ellipse 58% 50% at 0% 0%, rgba(30, 19, 52, 0.56) 0%, transparent 76%),
+    radial-gradient(ellipse 48% 46% at 100% 100%, rgba(24, 15, 44, 0.52) 0%, transparent 74%),
+    radial-gradient(ellipse 38% 34% at 100% 0%, rgba(28, 18, 50, 0.4) 0%, transparent 70%),
+    radial-gradient(
+      ellipse 68% 60% at 50% 48%,
+      rgba(255, 248, 220, 0.66) 0%,
+      rgba(252, 212, 124, 0.36) 50%,
+      rgba(224, 150, 66, 0.2) 74%,
+      transparent 94%
+    );
+}
+.is-night.is-lamp-off .about-letter-paper {
+  background:
+    radial-gradient(ellipse 105% 92% at 4% 2%, #fff0cceb, transparent 68%),
+    linear-gradient(135deg, transparent 25%, #50495826 100%), var(--letter-paper);
+}
+
 @keyframes about-letter-fade {
   from {
     opacity: 0;
@@ -235,19 +458,42 @@
     transform: translateY(0);
   }
 }
-/* 关闭键不占纸张布局高度：以纸本身的中心对齐整个视口。
-   当纸高超过视口时，auto margin 归零，保留从顶部开始的单一区域滚动。 */
-@media (min-width: 800px) {
+
+/* 关闭键不占纸张布局高度：以纸本身的中心对齐整个视口，顶部给右上角台灯留出呼吸感。 */
+@media (min-width: 820px) {
   .app.floating-shell .about-letter-dialog {
-    padding: 12px 60px;
+    padding: 64px 72px 36px;
+  }
+}
+@media (max-width: 819px) {
+  .app.floating-shell .about-letter-lamp {
+    top: -32px;
+    right: -16px;
+    width: 174px;
   }
 }
 @media (max-width: 700px) {
   .app.floating-shell .about-letter-dialog {
-    padding: max(56px, env(safe-area-inset-top), env(safe-area-inset-bottom)) 14px;
+    padding: max(76px, calc(env(safe-area-inset-top) + 64px)) 14px
+      max(36px, env(safe-area-inset-bottom));
   }
   .about-letter-paper {
-    padding: 22px 12px 27px;
+    padding: 26px 14px 28px;
+  }
+  .app.floating-shell .about-letter-lamp {
+    top: -34px;
+    right: -10px;
+    width: 138px;
+  }
+  .about-letter-ambient-pool {
+    inset: -60px -40px -70px -50px;
+  }
+}
+@media (max-width: 420px) {
+  .app.floating-shell .about-letter-lamp {
+    top: -30px;
+    right: -6px;
+    width: 118px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -256,7 +502,12 @@
   .about-letter-sheet-position:not(.is-loading) {
     animation: none;
   }
-  .about-letter-close::before {
+  .about-letter-close::before,
+  .about-letter-lamp,
+  .about-letter-lamp .about-lamp-glow-layer,
+  .about-letter-ambient-pool,
+  .about-letter-light-pool,
+  .about-letter-beam-cone {
     transition: none;
   }
 }

@@ -186,12 +186,28 @@
   animation: about-ink-settle 560ms ease-out 900ms both;
 }
 
+/* 信纸舒展到位后，右上角台灯轻盈落入并点亮暖光束（仅用 backwards，播完后交还给开关灯状态） */
+.about-letter-unfold-stage .about-letter-lamp {
+  animation: about-lamp-arrive 620ms cubic-bezier(0.22, 1, 0.36, 1) 1040ms backwards;
+}
+.about-letter-unfold-stage .about-letter-ambient-pool,
+.about-letter-unfold-stage .about-letter-light-pool,
+.about-letter-unfold-stage .about-letter-beam-cone {
+  animation: about-lamp-bloom 680ms ease-out 1180ms backwards;
+}
+
 /* 优雅收起退场 */
 .about-letter-backdrop.is-closing .about-letter-unfold-stage > .about-letter-paper-wrap {
   animation: none;
   opacity: 0;
   transform: translateY(20px) scale(0.95) rotateZ(0.8deg);
   transition: transform 260ms cubic-bezier(0.4, 0, 1, 1), opacity 240ms ease;
+}
+.about-letter-backdrop.is-closing .about-letter-lamp,
+.about-letter-backdrop.is-closing .about-letter-ambient-pool {
+  animation: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
 }
 
 @keyframes about-env-life {
@@ -285,6 +301,23 @@
   }
 }
 
+@keyframes about-lamp-arrive {
+  0% {
+    opacity: 0;
+    transform: translate(18px, -12px) rotate(4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg);
+  }
+}
+
+@keyframes about-lamp-bloom {
+  0% {
+    opacity: 0;
+  }
+}
+
 /* 手机端比例精修 */
 @media (max-width: 700px) {
   .about-envelope-shell {
@@ -307,7 +340,11 @@
     animation: none;
   }
   .about-letter-unfold-stage > .about-letter-paper-wrap,
-  .about-letter-unfold-stage .about-letter-handwriting {
+  .about-letter-unfold-stage .about-letter-handwriting,
+  .about-letter-unfold-stage .about-letter-lamp,
+  .about-letter-unfold-stage .about-letter-ambient-pool,
+  .about-letter-unfold-stage .about-letter-light-pool,
+  .about-letter-unfold-stage .about-letter-beam-cone {
     animation: none;
     transition: none;
   }

@@ -1,5 +1,6 @@
 import {
   memo,
+  useCallback,
   useLayoutEffect,
   forwardRef,
   useEffect,
@@ -25,6 +26,12 @@ import type { PlacedLabel } from '../lib/map-labels';
 import { CampusSports, RadioTelescope } from './CampusSports';
 import { ForestTexture } from './ForestTexture';
 import { CampusNightLights } from './CampusNightLights';
+import { nightLightArtwork } from '../lib/night-light-artwork';
+import {
+  buildCampusBackdropSvg,
+  readCampusMapCssVars,
+  renderCampusBackdropCanvas,
+} from '../lib/campus-canvas-backdrop';
 import { useCampusData } from '../lib/use-campus-data';
 import { unionBounds, viewportBounds, type Bounds } from '../lib/basemap-loading';
 import { campusViewArea } from '../lib/campus-view-area';
@@ -101,6 +108,15 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
   const [priorityBounds, setPriorityBounds] = useState<Bounds | null>(null);
   const host = useRef<HTMLDivElement>(null),
     svg = useRef<SVGSVGElement>(null);
+  const backdropCanvas = useRef<HTMLCanvasElement>(null);
+  const defsRef = useRef<SVGDefsElement>(null);
+  const staticLayerRef = useRef<SVGGElement>(null);
+  const canvasPose = useRef<MapTransform | null>(null);
+  const canvasTheme = useRef<boolean | null>(null);
+  const [bakedKey, setBakedKey] = useState<string | null>(null);
+  const [backdropSizeRev, setBackdropSizeRev] = useState(0);
+  const [forestRev, setForestRev] = useState(0);
+  const handleForestLoaded = useCallback(() => setForestRev((n) => n + 1), []);
   const size = useRef({ width: 1, height: 1 });
   const transformRef = useRef<MapTransform>({ x: 0, y: 0, scale: 1, zoom: initialZoom });
   const updateFrame = useRef<number | null>(null);
@@ -399,6 +415,22 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
       ) : null,
     [map, groups, innerBuildings, outerBuildings],
   );
+  function applyBackdropMotion(next: MapTransform) {
+    const canvas = backdropCanvas.current;
+    const pose = canvasPose.current;
+    if (!canvas || !pose) return;
+    const ratio = next.scale / pose.scale;
+    const dx = next.x - pose.x * ratio;
+    const dy = next.y - pose.y * ratio;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 && Math.abs(ratio - 1) < 1e-5) {
+      canvas.style.removeProperty('transform');
+      canvas.style.removeProperty('will-change');
+      return;
+    }
+    canvas.style.transformOrigin = '0 0';
+    canvas.style.willChange = 'transform';
+    canvas.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${ratio})`;
+  }
   function paintMotion() {
     const next = transformRef.current,
       snapshot = committedPose.current;
@@ -411,6 +443,7 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
       surface.style.willChange = 'transform';
       surface.style.transform = `translate3d(${next.x - snapshot.x * ratio}px, ${next.y - snapshot.y * ratio}px, 0) scale(${ratio})`;
     }
+    applyBackdropMotion(next);
     movingWorld.current?.setAttribute('data-map-moving', 'true');
   }
   function settleMotion() {
@@ -451,6 +484,7 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
     svg.current?.style.removeProperty('will-change');
     movingWorld.current?.removeAttribute('data-map-moving');
     if (settleTimer.current !== null) paintMotion();
+    else applyBackdropMotion(transform);
   }, [transform]);
   useEffect(
     () => () => {
@@ -535,7 +569,15 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
         }));
     }
     const observer = new ResizeObserver(() => {
+      const prevWidth = size.current.width;
+      const prevHeight = size.current.height;
       measure();
+      if (
+        Math.abs(size.current.width - prevWidth) > 0.5 ||
+        Math.abs(size.current.height - prevHeight) > 0.5
+      ) {
+        setBackdropSizeRev((n) => n + 1);
+      }
       const next = fitted();
       if (baseMap)
         setPriorityBounds(unionBounds(baseMap.bounds, viewportBounds(next, size.current, 80)));
@@ -606,6 +648,92 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
     () => [...labels.food.map((l) => l.box), ...labels.details.map((l) => l.box)],
     [labels],
   );
+  const mobileNightLights = useMemo(
+    () =>
+      legacyMobile && nightMode && map
+        ? nightLightArtwork(baseMap?.features ?? map.features, map.venues, map.campusPath)
+        : null,
+    [legacyMobile, nightMode, baseMap, map],
+  );
+  const snapshotKey =
+    legacyMobile && map && groups && size.current.width > 1 && size.current.height > 1
+      ? [
+          Math.round(size.current.width),
+          Math.round(size.current.height),
+          transform.x.toFixed(2),
+          transform.y.toFixed(2),
+          transform.scale.toFixed(5),
+          nightMode ? 'night' : 'day',
+          visibilityKey,
+          map.features.length,
+          activeBounds ? activeBounds.join(',') : 'all',
+          backdropSizeRev,
+          forestRev,
+        ].join('|')
+      : null;
+  const backdropReady = legacyMobile && snapshotKey !== null && bakedKey === snapshotKey;
+  const canvasMatchesTheme = legacyMobile && bakedKey !== null && canvasTheme.current === nightMode;
+
+  useEffect(() => {
+    if (!legacyMobile) {
+      canvasPose.current = null;
+      canvasTheme.current = null;
+      setBakedKey(null);
+      return;
+    }
+    if (!snapshotKey || bakedKey === snapshotKey) return;
+    const hostEl = host.current;
+    const canvasEl = backdropCanvas.current;
+    const defsEl = defsRef.current;
+    const staticEl = staticLayerRef.current;
+    if (!hostEl || !canvasEl || !defsEl || !staticEl) return;
+
+    const width = Math.max(1, Math.round(size.current.width));
+    const height = Math.max(1, Math.round(size.current.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const svgMarkup = buildCampusBackdropSvg({
+      width,
+      height,
+      defsMarkup: defsEl.innerHTML,
+      staticWorldMarkup: staticEl.innerHTML,
+      transform,
+      activeBounds,
+      cssVars: readCampusMapCssVars(hostEl),
+      nightMode,
+    });
+
+    let cancelled = false;
+    void renderCampusBackdropCanvas({
+      canvas: canvasEl,
+      width,
+      height,
+      dpr,
+      svgMarkup,
+      transform,
+      activeBounds,
+      nightLights: mobileNightLights,
+      isCancelled: () => cancelled,
+    })
+      .then((ok) => {
+        if (!ok || cancelled) return;
+        canvasPose.current = transform;
+        canvasTheme.current = nightMode;
+        if (settleTimer.current !== null) {
+          paintMotion();
+        } else {
+          canvasEl.style.removeProperty('transform');
+          canvasEl.style.removeProperty('will-change');
+        }
+        setBakedKey(snapshotKey);
+      })
+      .catch(() => {
+        // Fallback: keep live SVG mounted if canvas rasterization fails.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [legacyMobile, snapshotKey, bakedKey, transform, activeBounds, nightMode, mobileNightLights]);
   const scaleBar = metricScaleBar(transform.scale);
   const venueById = new Map(map?.venues.map((v) => [v.id, v]) || []);
   const validVenueIds = new Set(data.venues.map((v) => v.id));
@@ -658,6 +786,15 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
         >
           {artwork.failed > 0 ? '部分建筑图片未加载，点击重试' : '部分周边地图加载失败，点击重试'}
         </button>
+      )}
+      {legacyMobile && (
+        <canvas
+          ref={backdropCanvas}
+          className="geo-campus-backdrop"
+          aria-hidden="true"
+          data-backdrop-ready={backdropReady || undefined}
+          style={{ visibility: canvasMatchesTheme ? 'visible' : 'hidden' }}
+        />
       )}
       <svg
         ref={svg}
@@ -811,13 +948,17 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
       >
         {map && groups && (
           <>
-            <defs>
-              <clipPath id="geo-campus">
-                <path d={map.campusPath} fillRule="evenodd" clipRule="evenodd" />
-              </clipPath>
-              <clipPath id="geo-context">
-                <path d={map.contextPath} fillRule="evenodd" clipRule="evenodd" />
-              </clipPath>
+            <defs ref={defsRef}>
+              {!backdropReady && (
+                <>
+                  <clipPath id="geo-campus">
+                    <path d={map.campusPath} fillRule="evenodd" clipRule="evenodd" />
+                  </clipPath>
+                  <clipPath id="geo-context">
+                    <path d={map.contextPath} fillRule="evenodd" clipRule="evenodd" />
+                  </clipPath>
+                </>
+              )}
               {activeBounds && (
                 <clipPath id="geo-active-coverage">
                   <rect
@@ -836,16 +977,24 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
               transform={`translate(${transform.x} ${transform.y}) scale(${transform.scale})`}
               clipPath={activeBounds ? 'url(#geo-active-coverage)' : undefined}
             >
-              {groundArtwork}
-              <ForestTexture
-                transform={transform}
-                viewport={size.current}
-                labelBoxes={labelBoxes}
-              />
-              {roadArtwork}
+              {!backdropReady && (
+                <g
+                  ref={staticLayerRef}
+                  style={canvasMatchesTheme ? { opacity: 0 } : undefined}
+                >
+                  {groundArtwork}
+                  <ForestTexture
+                    transform={transform}
+                    viewport={size.current}
+                    labelBoxes={labelBoxes}
+                    onLoaded={legacyMobile ? handleForestLoaded : undefined}
+                  />
+                  {roadArtwork}
+                  {buildingArtwork}
+                </g>
+              )}
               <g>
-                {buildingArtwork}
-                {nightMode && (
+                {nightMode && !backdropReady && !canvasMatchesTheme && (
                   <CampusNightLights
                     campusPath={map.campusPath}
                     features={baseMap?.features ?? map.features}

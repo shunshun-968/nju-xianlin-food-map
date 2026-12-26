@@ -23,10 +23,12 @@ export const ForestTexture = memo(function ForestTexture({
   transform: t,
   viewport,
   labelBoxes,
+  onLoaded,
 }: {
   transform: MapTransform;
   viewport: { width: number; height: number };
   labelBoxes: PlacedLabel['box'][];
+  onLoaded?: () => void;
 }) {
   const [data, setData] = useState<Forest | null>(null);
   const needed = t.zoom > 1.55;
@@ -39,7 +41,10 @@ export const ForestTexture = memo(function ForestTexture({
         const value = loaded as Forest;
         if (value.version !== 1 || !value.maskPath || !value.crowns?.length)
           throw new Error('林地纹理数据不完整');
-        if (!cancelled) setData(value);
+        if (!cancelled) {
+          setData(value);
+          onLoaded?.();
+        }
       })
       .catch((error: Error) => {
         if (error.name !== 'AbortError') console.warn('林地纹理加载失败：', error.message);

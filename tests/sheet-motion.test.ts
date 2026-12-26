@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import {
   detailSheetMaxGlide,
   detailSheetMetrics,
+  easeOutCubic,
   easeOutDecelerate,
+  mobileSidebarOffset,
+  settleSidebarProgress,
   sheetRelease,
 } from '../src/lib/sheet-motion';
 
@@ -92,4 +95,22 @@ test('mobile detail sheet metrics, deceleration easing, and proportional glide b
   );
   assert(glide.progress < metrics.defaultProgress);
   assert(glide.duration >= 80 && glide.duration <= 300);
+});
+
+test('mobile sidebar sheet helpers snap near-boundary stops, preserve partial positions, and round GPU offsets', () => {
+  assert.equal(settleSidebarProgress(-0.1), 0);
+  assert.equal(settleSidebarProgress(0.004), 0);
+  assert.equal(settleSidebarProgress(0.42), 0.42);
+  assert.equal(settleSidebarProgress(0.996), 1);
+  assert.equal(settleSidebarProgress(1.2), 1);
+
+  assert.equal(mobileSidebarOffset(0, 400), 0);
+  assert.equal(mobileSidebarOffset(0.5, 400), 200);
+  assert.equal(mobileSidebarOffset(1, 400), 400);
+  assert.equal(mobileSidebarOffset(0.3333, 400), 133.5);
+  assert.equal(mobileSidebarOffset(-0.5, 400), 0);
+
+  assert.equal(easeOutCubic(0), 0);
+  assert.equal(easeOutCubic(0.5), 0.875);
+  assert.equal(easeOutCubic(1), 1);
 });

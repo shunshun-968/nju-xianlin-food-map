@@ -440,6 +440,19 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     () => (data && hasQuery ? searchFoodCatalog(data, trimmedQuery, { filter }) : null),
     [data, hasQuery, trimmedQuery, filter],
   );
+  const stableCampusMatchedIdsRef = useRef<ReadonlySet<string> | undefined>(undefined);
+  const campusMatchedVenueIds = useMemo(() => {
+    const next = campusSearch?.matchedVenueIds;
+    const prev = stableCampusMatchedIdsRef.current;
+    if (
+      next === prev ||
+      (next && prev && next.size === prev.size && [...next].every((id) => prev.has(id)))
+    ) {
+      return prev;
+    }
+    stableCampusMatchedIdsRef.current = next;
+    return next;
+  }, [campusSearch]);
   const buildingSearch = useMemo(
     () =>
       data && hasQuery && view.level === 'building' && !isSingleWindowVenue
@@ -766,8 +779,12 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                           onPointerEnter={(e) => {
                             if (e.pointerType === 'mouse') highlightVenue(v.id);
                           }}
-                          onPointerLeave={() => highlightVenue(null)}
-                          onFocus={() => highlightVenue(v.id)}
+                          onPointerLeave={(e) => {
+                            if (e.pointerType === 'mouse') highlightVenue(null);
+                          }}
+                          onFocus={(e) => {
+                            if (e.currentTarget.matches(':focus-visible')) highlightVenue(v.id);
+                          }}
                           onBlur={() => requestAnimationFrame(() => highlightVenue(null))}
                           onClick={() => navigate({ level: 'building', venueId: v.id })}
                         >
@@ -1012,7 +1029,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 showLabels={showMapLabels}
                 nightMode={interfaceTheme === 'night'}
                 highlightedVenueId={highlightedVenueId}
-                searchHighlightedVenueIds={campusSearch?.matchedVenueIds}
+                searchHighlightedVenueIds={campusMatchedVenueIds}
                 onHighlightVenue={highlightVenue}
                 onExplore={mobile ? undefined : exploreMap}
                 legacyMobile={mobile}

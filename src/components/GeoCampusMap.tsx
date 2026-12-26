@@ -409,7 +409,7 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
     if (surface) {
       surface.style.transformOrigin = '0 0';
       surface.style.willChange = 'transform';
-      surface.style.transform = `translate(${next.x - snapshot.x * ratio}px, ${next.y - snapshot.y * ratio}px) scale(${ratio})`;
+      surface.style.transform = `translate3d(${next.x - snapshot.x * ratio}px, ${next.y - snapshot.y * ratio}px, 0) scale(${ratio})`;
     }
     movingWorld.current?.setAttribute('data-map-moving', 'true');
   }
@@ -587,17 +587,25 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
         : { food: [], details: [] },
     [map, transform, showLabels, overlayVersion, revealedVenueId, touchNameHint],
   );
-  const labels = { ...placedLabels };
-  // Labels are in screen coordinates, outside the clipped world group. Keep
-  // their full boxes inside the same revealed area when panning before zoom-out.
-  if (activeBounds)
-    labels.details = labels.details.filter(
-      ({ box }) =>
-        box.left >= activeBounds[0] * transform.scale + transform.x &&
-        box.top >= activeBounds[1] * transform.scale + transform.y &&
-        box.right <= activeBounds[2] * transform.scale + transform.x &&
-        box.bottom <= activeBounds[3] * transform.scale + transform.y,
-    );
+  const labels = useMemo(() => {
+    if (!activeBounds) return placedLabels;
+    // Labels are in screen coordinates, outside the clipped world group. Keep
+    // their full boxes inside the same revealed area when panning before zoom-out.
+    return {
+      food: placedLabels.food,
+      details: placedLabels.details.filter(
+        ({ box }) =>
+          box.left >= activeBounds[0] * transform.scale + transform.x &&
+          box.top >= activeBounds[1] * transform.scale + transform.y &&
+          box.right <= activeBounds[2] * transform.scale + transform.x &&
+          box.bottom <= activeBounds[3] * transform.scale + transform.y,
+      ),
+    };
+  }, [placedLabels, activeBounds, transform.scale, transform.x, transform.y]);
+  const labelBoxes = useMemo(
+    () => [...labels.food.map((l) => l.box), ...labels.details.map((l) => l.box)],
+    [labels],
+  );
   const scaleBar = metricScaleBar(transform.scale);
   const venueById = new Map(map?.venues.map((v) => [v.id, v]) || []);
   const validVenueIds = new Set(data.venues.map((v) => v.id));
@@ -832,7 +840,7 @@ const GeoCampusMapView = forwardRef<SceneHandle, Props>(function GeoCampusMap(
               <ForestTexture
                 transform={transform}
                 viewport={size.current}
-                labelBoxes={[...labels.food.map((l) => l.box), ...labels.details.map((l) => l.box)]}
+                labelBoxes={labelBoxes}
               />
               {roadArtwork}
               <g>

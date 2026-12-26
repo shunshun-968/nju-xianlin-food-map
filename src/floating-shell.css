@@ -315,6 +315,9 @@
 }
 
 @media (max-width: 700px) {
+  .floating-shell .workspace {
+    overflow: hidden;
+  }
   /* A 28px pull tab remains visible when the sheet is collapsed; flush white to viewport bottom. */
   .floating-shell .sidebar-dock {
     top: auto;
@@ -323,12 +326,21 @@
     right: 0;
     width: auto;
     height: 54vh;
-    height: min(54dvh, 430px);
+    height: min(54dvh, 430px, calc(100dvh - 100px));
     max-height: calc(100dvh - 80px);
     overflow: hidden;
     border-radius: 10px 10px 0 0;
     background: #fffefd;
-    transition: height .28s cubic-bezier(.22, 1, .36, 1);
+    contain: layout style paint;
+    transform: translate3d(0, 0, 0);
+    transition: none;
+  }
+  .floating-shell .sidebar-dock.is-collapsed {
+    transform: translate3d(0, calc(100% - 28px), 0);
+  }
+  .floating-shell .sidebar-dock.is-sheet-moving {
+    will-change: transform;
+    user-select: none;
   }
   .floating-shell .sidebar-height-guide {
     position: absolute;
@@ -342,11 +354,21 @@
     border-radius: 10px 10px 0 0;
     border-bottom: 0;
     background: #fffefd;
+    box-shadow: none;
   }
-  .floating-shell .sidebar-dock .sidebar-top { margin-bottom: 9px; }
+  .floating-shell .sidebar-dock .sidebar-top {
+    margin-bottom: 9px;
+    touch-action: none;
+  }
   .floating-shell .sidebar-dock .sidebar-top h1 { font-size: 17px; line-height: 1.4; }
   .floating-shell .sidebar-dock .filters { margin: 8px 0 10px; }
-  .floating-shell .sidebar-dock .venue-list { overscroll-behavior: contain; touch-action: pan-y; }
+  .floating-shell .sidebar-dock .venue-list {
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    contain: layout style;
+    will-change: scroll-position;
+  }
   .floating-shell .sidebar-dock .sidebar-handle {
     top: 0;
     left: 0;

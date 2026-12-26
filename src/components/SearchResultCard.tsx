@@ -43,8 +43,12 @@ export function SearchResultCard({
       onPointerEnter={(e) => {
         if (e.pointerType === 'mouse') onHighlight?.();
       }}
-      onPointerLeave={() => onClearHighlight?.()}
-      onFocus={() => onHighlight?.()}
+      onPointerLeave={(e) => {
+        if (e.pointerType === 'mouse') onClearHighlight?.();
+      }}
+      onFocus={(e) => {
+        if (e.currentTarget.matches(':focus-visible')) onHighlight?.();
+      }}
       onBlur={() => requestAnimationFrame(() => onClearHighlight?.())}
       onClick={onSelect}
     >

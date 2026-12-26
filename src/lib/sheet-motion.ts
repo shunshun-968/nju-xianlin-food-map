@@ -15,6 +15,28 @@ export function easeOutDecelerate(t: number) {
   return 1 - (1 - u) * (1 - u);
 }
 
+/** Smooth cubic ease-out for tap and keyboard sheet open/close transitions. */
+export function easeOutCubic(t: number) {
+  const u = Math.max(0, Math.min(1, t));
+  return 1 - (1 - u) ** 3;
+}
+
+export const SIDEBAR_SHEET_SNAP_EPSILON = 0.005;
+
+/** Normalize a settled mobile sidebar progress to clean endpoints without disturbing mid stops. */
+export function settleSidebarProgress(progress: number) {
+  const clamped = clampSheetProgress(progress);
+  if (clamped <= SIDEBAR_SHEET_SNAP_EPSILON) return 0;
+  if (clamped >= 1 - SIDEBAR_SHEET_SNAP_EPSILON) return 1;
+  return clamped;
+}
+
+/** Convert mobile sidebar progress [0..1] into a half-pixel rounded translate3d Y offset. */
+export function mobileSidebarOffset(progress: number, travel: number) {
+  const clamped = clampSheetProgress(progress);
+  return Math.max(0, Math.round(clamped * Math.max(0, travel) * 2) / 2);
+}
+
 /** Compute mobile docked detail sheet vertical travel and initial progress. */
 export function detailSheetMetrics(viewportHeight: number, collapsedHeight?: number) {
   const fullHeight = Math.max(240, Math.round(viewportHeight));

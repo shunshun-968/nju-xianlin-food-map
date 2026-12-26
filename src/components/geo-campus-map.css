@@ -1,5 +1,15 @@
 .view-campus .campus-plan.geo-campus-map {
   background: #e3e8de;
+  contain: strict;
+  isolation: isolate;
+}
+@media (max-width: 700px) {
+  .view-campus .campus-plan.geo-campus-map {
+    /* Cache the campus SVG in its own screen-sized compositor layer so mobile bottom-sheet
+       drags and list scrolling never trigger CPU re-rasterization of roads/night-lights. */
+    transform: translateZ(0);
+    backface-visibility: hidden;
+  }
 }
 .geo-campus-map > svg {
   /* Overscanned geometry stays available while the viewport is composited. */

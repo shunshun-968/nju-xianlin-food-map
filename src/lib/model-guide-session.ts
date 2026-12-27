@@ -1,11 +1,15 @@
 export type ModelGuideKind = 'mouse' | 'touch';
-export type GuideKind = ModelGuideKind | 'login';
+export type GuideKind = ModelGuideKind | 'login' | 'canteen-window';
 
 // localStorage persists per device + browser so each guide only appears on the first visit.
 // Memory is a fallback for browsers that disable storage.
 const dismissed = new Set<GuideKind>();
 const key = (kind: GuideKind) =>
-  kind === 'login' ? 'foodmap:login-guide:v1' : `foodmap:model-guide:v1:${kind}`;
+  kind === 'login'
+    ? 'foodmap:login-guide:v1'
+    : kind === 'canteen-window'
+      ? 'foodmap:canteen-window-guide:v1'
+      : `foodmap:model-guide:v1:${kind}`;
 
 export function hasSeenGuide(kind: GuideKind) {
   if (dismissed.has(kind)) return true;
@@ -39,4 +43,12 @@ export function hasSeenLoginGuide() {
 
 export function dismissLoginGuide() {
   dismissGuide('login');
+}
+
+export function hasSeenCanteenWindowGuide() {
+  return hasSeenGuide('canteen-window');
+}
+
+export function dismissCanteenWindowGuide() {
+  dismissGuide('canteen-window');
 }

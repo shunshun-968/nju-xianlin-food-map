@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type FocusEvent,
   type PointerEvent,
   type ReactNode,
 } from 'react';
@@ -13,14 +14,18 @@ import {
   easeOutCubic,
   easeOutDecelerate,
   mobileSidebarOffset,
+  mobileSidebarPeekProgress,
   settleSidebarProgress,
   sheetRelease,
   type DragSample,
 } from '../lib/sheet-motion';
+import './mobile-sheet-guide.css';
 
 const collapsedHeight = 28;
+const defaultPeekHeight = 118;
 const expandedHeight = 'min(54dvh, 430px, calc(100dvh - 100px))';
 const TAP_DURATION_MS = 260;
+const PULL_GUIDE_EXIT_MS = 260;
 
 const mobileHeight = (progress: number) =>
   `calc(${collapsedHeight}px + (${expandedHeight} - ${collapsedHeight}px) * ${1 - progress})`;
@@ -67,11 +72,22 @@ export function FloatingSidebar({
   campus?: boolean;
 }) {
   const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 700px)').matches);
-  const [progress, setProgress] = useState(() =>
-    window.matchMedia('(max-width: 700px)').matches ? 1 : 0,
-  );
+  const [progress, setProgress] = useState(() => {
+    if (!window.matchMedia('(max-width: 700px)').matches) return 0;
+    return campus ? 0.72 : 1;
+  });
   const [dragging, setDragging] = useState(false);
   const [searchRequest, setSearchRequest] = useState(0);
+  const [peekPx, setPeekPx] = useState(defaultPeekHeight);
+  const [pullGuidePhase, setPullGuidePhase] = useState<'shown' | 'closing' | 'hidden'>(() =>
+    window.matchMedia('(max-width: 700px)').matches && campus ? 'shown' : 'hidden',
+  );
+  const [sheetBelowPeek, setSheetBelowPeek] = useState(false);
+  const pullGuideDismissed = useRef(false);
+  const pullGuideTimer = useRef<number | null>(null);
+  const peekProgressRef = useRef(0.72);
+  const initializedCampusPeek = useRef(false);
+  const previousCampus = useRef(campus);
   const pendingSearchFocus = useRef(false);
   const dock = useRef<HTMLDivElement>(null);
   const heightGuide = useRef<HTMLDivElement>(null);
@@ -81,6 +97,32 @@ export function FloatingSidebar({
   const motionMetrics = useRef<{ expandedPx: number; travel: number } | null>(null);
   const gesture = useRef<GestureState | null>(null);
   const collapsed = progress === 1;
+
+  const dismissPullGuide = useCallback(() => {
+    if (pullGuideDismissed.current) return;
+    pullGuideDismissed.current = true;
+    if (pullGuideTimer.current !== null) {
+      window.clearTimeout(pullGuideTimer.current);
+      pullGuideTimer.current = null;
+    }
+    setPullGuidePhase((current) => {
+      if (current === 'hidden') return current;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        return 'hidden';
+      }
+      pullGuideTimer.current = window.setTimeout(() => {
+        pullGuideTimer.current = null;
+        setPullGuidePhase('hidden');
+      }, PULL_GUIDE_EXIT_MS);
+      return 'closing';
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pullGuideTimer.current !== null) window.clearTimeout(pullGuideTimer.current);
+    };
+  }, []);
 
   const cancelMotionFrame = useCallback(() => {
     if (motionFrame.current !== null) cancelAnimationFrame(motionFrame.current);
@@ -97,6 +139,24 @@ export function FloatingSidebar({
     const travel = Math.max(1, expandedPx - collapsedHeight);
     return { expandedPx, travel };
   }, []);
+
+  const measureCampusPeek = useCallback(() => {
+    const { expandedPx } = measureMobileMetrics();
+    const element = dock.current;
+    const sidebar = element?.querySelector<HTMLElement>('.sidebar');
+    const searchBox = element?.querySelector<HTMLElement>('.search');
+    let nextPeekPx = defaultPeekHeight;
+    if (sidebar && searchBox) {
+      const top = sidebar.getBoundingClientRect().top;
+      const bottom = searchBox.getBoundingClientRect().bottom;
+      if (bottom > top) {
+        nextPeekPx = Math.round(bottom - top + 14);
+      }
+    }
+    nextPeekPx = Math.max(104, Math.min(Math.min(168, expandedPx - 36), nextPeekPx));
+    const peekProgress = mobileSidebarPeekProgress(expandedPx, nextPeekPx, collapsedHeight);
+    return { peekPx: nextPeekPx, peekProgress };
+  }, [measureMobileMetrics]);
 
   const applyMobileGpuOffset = useCallback((value: number, travel: number) => {
     const element = dock.current;
@@ -141,6 +201,7 @@ export function FloatingSidebar({
       }
       setProgress(value);
       setDragging(false);
+      setSheetBelowPeek(value > peekProgressRef.current + 0.06);
     },
     [cancelMotionFrame],
   );
@@ -155,6 +216,9 @@ export function FloatingSidebar({
       cancelMotionFrame();
       const startProgress = liveProgress.current;
       const target = settleSidebarProgress(rawTarget);
+      if (target < startProgress - 0.02 || target < peekProgressRef.current - 0.02) {
+        dismissPullGuide();
+      }
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const resolvedMetrics =
         motionMode.current !== 'settled' && motionMetrics.current
@@ -194,6 +258,7 @@ export function FloatingSidebar({
       applyMobileGpuOffset,
       cancelMotionFrame,
       commitMobileSettled,
+      dismissPullGuide,
       enterMobileGpuMotion,
       measureMobileMetrics,
     ],
@@ -202,6 +267,9 @@ export function FloatingSidebar({
   const settle = useCallback(
     (value: number, duration = 0, curve: 'decelerate' | 'cubic' = 'cubic') => {
       if (mobile) {
+        if (value < liveProgress.current - 0.02 || value < peekProgressRef.current - 0.02) {
+          dismissPullGuide();
+        }
         if (duration > 0) glideMobileTo(value, duration, curve);
         else commitMobileSettled(value);
         return;
@@ -213,8 +281,30 @@ export function FloatingSidebar({
       setDragging(false);
       gesture.current = null;
     },
-    [campus, cancelMotionFrame, commitMobileSettled, glideMobileTo, mobile],
+    [campus, cancelMotionFrame, commitMobileSettled, dismissPullGuide, glideMobileTo, mobile],
   );
+
+  // Align the initial mobile campus sheet cleanly to expose the heading + search box.
+  useLayoutEffect(() => {
+    if (!mobile) return;
+    if (campus) {
+      const { peekPx: measuredPeek, peekProgress } = measureCampusPeek();
+      peekProgressRef.current = peekProgress;
+      setPeekPx(measuredPeek);
+      if (!initializedCampusPeek.current) {
+        initializedCampusPeek.current = true;
+        commitMobileSettled(peekProgress);
+        if (!pullGuideDismissed.current) setPullGuidePhase('shown');
+      } else if (!previousCampus.current && !pullGuideDismissed.current && liveProgress.current === 1) {
+        commitMobileSettled(peekProgress);
+        setPullGuidePhase('shown');
+      }
+    } else if (previousCampus.current && liveProgress.current >= peekProgressRef.current - 0.04) {
+      // Collapse back to the 28px tab when entering a 3D building/canteen model from the peek state.
+      commitMobileSettled(1);
+    }
+    previousCampus.current = campus;
+  }, [campus, commitMobileSettled, measureCampusPeek, mobile]);
 
   useLayoutEffect(() => {
     const element = dock.current;
@@ -244,18 +334,22 @@ export function FloatingSidebar({
         element.style.removeProperty('height');
         element.style.removeProperty('transform');
       }
-      const nextProgress = media.matches ? 1 : 0;
+      initializedCampusPeek.current = false;
+      const nextProgress = media.matches ? (campus ? 0.72 : 1) : 0;
       liveProgress.current = nextProgress;
       setMobile(media.matches);
       setProgress(nextProgress);
       setDragging(false);
+      if (media.matches && campus && !pullGuideDismissed.current) {
+        setPullGuidePhase('shown');
+      }
     };
     media.addEventListener('change', changed);
     return () => {
       media.removeEventListener('change', changed);
       cancelMotionFrame();
     };
-  }, [cancelMotionFrame]);
+  }, [campus, cancelMotionFrame]);
 
   useEffect(() => {
     if (!mobile) notifyOverlays();
@@ -296,8 +390,13 @@ export function FloatingSidebar({
       mobile &&
       !!target.closest('.sidebar-top') &&
       !target.closest('button, a, input, select, textarea');
+    const onMobilePeekBody =
+      mobile &&
+      liveProgress.current > 0.05 &&
+      !!target.closest('.sidebar') &&
+      !target.closest('.venue-list, button, a, input, select, textarea');
 
-    if (!onHandle && !onMobileTop) return;
+    if (!onHandle && !onMobileTop && !onMobilePeekBody) return;
 
     e.currentTarget.setPointerCapture(e.pointerId);
 
@@ -363,7 +462,14 @@ export function FloatingSidebar({
       }
       g.samples.push({ position: e.clientY, time: e.timeStamp });
       while (g.samples.length > 2 && e.timeStamp - g.samples[1].time > 100) g.samples.shift();
-      liveProgress.current = clampSheetProgress(g.start + delta / g.travel);
+      const next = clampSheetProgress(g.start + delta / g.travel);
+      liveProgress.current = next;
+      // As soon as the user pulls the sheet upward, smoothly fade out the pull-up prompt.
+      if (delta < -6 || next < peekProgressRef.current - 0.025) {
+        dismissPullGuide();
+      } else if (next > peekProgressRef.current + 0.06 && !sheetBelowPeek) {
+        setSheetBelowPeek(true);
+      }
       if (motionFrame.current === null) {
         motionFrame.current = requestAnimationFrame(() => {
           motionFrame.current = null;
@@ -441,56 +547,107 @@ export function FloatingSidebar({
     );
   };
 
+  const handleContentFocusCapture = (e: FocusEvent<HTMLDivElement>) => {
+    if (!mobile || !campus) return;
+    if (e.target instanceof HTMLInputElement && liveProgress.current > 0.35) {
+      dismissPullGuide();
+      glideMobileTo(0, TAP_DURATION_MS, 'cubic');
+    }
+  };
+
+  const showPullGuide = mobile && campus && !sheetBelowPeek && pullGuidePhase !== 'hidden';
+
   return (
-    <div
-      ref={dock}
-      className={`sidebar-dock ${dragging ? 'is-dragging' : ''} ${collapsed ? 'is-collapsed' : ''}`}
-      style={
-        mobile
-          ? undefined
-          : { transform: `translateX(calc((-100% - 20px) * ${progress}))` }
-      }
-      onPointerDown={handleDockPointerDown}
-      onPointerMove={handleDockPointerMove}
-      onPointerUp={handleDockPointerEnd}
-      onPointerCancel={handleDockPointerEnd}
-      onLostPointerCapture={handleDockPointerEnd}
-      onTransitionEnd={(e) => {
-        if (e.target !== e.currentTarget || gesture.current || mobile) return;
-        notifyOverlays();
-      }}
-    >
-      {mobile && (
-        <div
-          ref={heightGuide}
-          className="sidebar-height-guide"
-          style={{ height: expandedHeight }}
-          aria-hidden="true"
-        />
+    <>
+      {showPullGuide && (
+        <button
+          type="button"
+          className={`mobile-sheet-guide${pullGuidePhase === 'closing' ? ' is-closing' : ''}`}
+          style={{ ['--sheet-guide-bottom' as string]: `${peekPx + 10}px` }}
+          aria-label="上拉查看更多内容，轻触也可直接展开"
+          onClick={() => {
+            dismissPullGuide();
+            glideMobileTo(0, TAP_DURATION_MS, 'cubic');
+          }}
+        >
+          <span className="mobile-sheet-guide-chevrons" aria-hidden="true">
+            <svg viewBox="0 0 14 14" fill="none">
+              <path
+                className="mobile-sheet-guide-chevron-top"
+                d="M3 7.5 7 3.8l4 3.7"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                className="mobile-sheet-guide-chevron-bot"
+                d="M3 11.4 7 7.7l4 3.7"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <span>上拉查看更多内容</span>
+        </button>
       )}
-      <div id="place-drawer" className="sidebar-content" inert={collapsed && !dragging}>
-        {children}
-      </div>
-      <button
-        className="sidebar-handle"
-        aria-controls="place-drawer"
-        aria-expanded={!collapsed}
-        aria-label={collapsed ? '展开地点列表' : '收起地点列表'}
-        title={mobile ? '向上拉展开，向下拉收起；也可点击' : '左右拖动或点击，收起／展开地点列表'}
-        onClick={(e) => {
-          if (e.detail === 0) settle(collapsed ? 0 : 1, mobile ? TAP_DURATION_MS : 0, 'cubic');
-        }}
-        onKeyDown={(e) => {
-          const closeKey = mobile ? 'ArrowDown' : 'ArrowLeft';
-          const openKey = mobile ? 'ArrowUp' : 'ArrowRight';
-          if (e.key === closeKey || e.key === openKey) {
-            e.preventDefault();
-            settle(e.key === closeKey ? 1 : 0, mobile ? TAP_DURATION_MS : 0, 'cubic');
-          }
+      <div
+        ref={dock}
+        className={`sidebar-dock ${dragging ? 'is-dragging' : ''} ${collapsed ? 'is-collapsed' : ''}`}
+        style={
+          mobile
+            ? undefined
+            : { transform: `translateX(calc((-100% - 20px) * ${progress}))` }
+        }
+        onPointerDown={handleDockPointerDown}
+        onPointerMove={handleDockPointerMove}
+        onPointerUp={handleDockPointerEnd}
+        onPointerCancel={handleDockPointerEnd}
+        onLostPointerCapture={handleDockPointerEnd}
+        onTransitionEnd={(e) => {
+          if (e.target !== e.currentTarget || gesture.current || mobile) return;
+          notifyOverlays();
         }}
       >
-        <UiIcon name="chevron-right" size={14} className={collapsed ? '' : 'points-left'} />
-      </button>
-    </div>
+        {mobile && (
+          <div
+            ref={heightGuide}
+            className="sidebar-height-guide"
+            style={{ height: expandedHeight }}
+            aria-hidden="true"
+          />
+        )}
+        <div
+          id="place-drawer"
+          className="sidebar-content"
+          inert={collapsed && !dragging}
+          onFocusCapture={handleContentFocusCapture}
+        >
+          {children}
+        </div>
+        <button
+          className={`sidebar-handle${showPullGuide && pullGuidePhase === 'shown' ? ' is-guide-active' : ''}`}
+          aria-controls="place-drawer"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? '展开地点列表' : '收起地点列表'}
+          title={mobile ? '向上拉展开，向下拉收起；也可点击' : '左右拖动或点击，收起／展开地点列表'}
+          onClick={(e) => {
+            if (e.detail === 0) settle(collapsed ? 0 : 1, mobile ? TAP_DURATION_MS : 0, 'cubic');
+          }}
+          onKeyDown={(e) => {
+            const closeKey = mobile ? 'ArrowDown' : 'ArrowLeft';
+            const openKey = mobile ? 'ArrowUp' : 'ArrowRight';
+            if (e.key === closeKey || e.key === openKey) {
+              e.preventDefault();
+              settle(e.key === closeKey ? 1 : 0, mobile ? TAP_DURATION_MS : 0, 'cubic');
+            }
+          }}
+        >
+          <UiIcon name="chevron-right" size={14} className={collapsed ? '' : 'points-left'} />
+        </button>
+      </div>
+    </>
   );
 }

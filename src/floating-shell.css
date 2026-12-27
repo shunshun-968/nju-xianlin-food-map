@@ -331,6 +331,7 @@
     overflow: hidden;
     border-radius: 10px 10px 0 0;
     background: #fffefd;
+    box-shadow: 0 -6px 22px rgba(65, 35, 85, 0.11);
     contain: layout style paint;
     transform: translate3d(0, 0, 0);
     transition: none;
@@ -355,6 +356,7 @@
     border-bottom: 0;
     background: #fffefd;
     box-shadow: none;
+    touch-action: none;
   }
   .floating-shell .sidebar-dock .sidebar-top {
     margin-bottom: 9px;

@@ -6,6 +6,7 @@ import {
   easeOutCubic,
   easeOutDecelerate,
   mobileSidebarOffset,
+  mobileSidebarPeekProgress,
   settleSidebarProgress,
   sheetRelease,
 } from '../src/lib/sheet-motion';
@@ -113,4 +114,11 @@ test('mobile sidebar sheet helpers snap near-boundary stops, preserve partial po
   assert.equal(easeOutCubic(0), 0);
   assert.equal(easeOutCubic(0.5), 0.875);
   assert.equal(easeOutCubic(1), 1);
+
+  // Mobile search-peek progress computes exact fraction between collapsed and expanded heights.
+  const peek = mobileSidebarPeekProgress(428, 128, 28);
+  assert.equal(peek, 0.75);
+  assert.equal(mobileSidebarPeekProgress(428, 28, 28), 1);
+  assert.equal(mobileSidebarPeekProgress(428, 428, 28), 0);
+  assert.equal(mobileSidebarPeekProgress(428, 600, 28), 0);
 });

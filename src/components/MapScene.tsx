@@ -43,8 +43,14 @@ import { modelAssets } from '../lib/progressive-model-assets';
 import { modelPhase } from '../lib/scene-performance';
 import { LoadingProgress } from './LoadingProgress';
 import { ModelInteractionGuide } from './ModelInteractionGuide';
+import { CanteenWindowGuide, type CanteenWindowGuideHandle } from './CanteenWindowGuide';
 import type { GuideRect } from '../lib/model-guide-layout';
 import { createModelGuideArrow } from '../lib/model-guide-arrow';
+import {
+  pickCanteenSampleStall,
+  sampleStallAnchor3D,
+} from '../lib/canteen-window-guide';
+import { dismissCanteenWindowGuide } from '../lib/model-guide-session';
 
 export type SceneHandle = { zoom: (factor: number) => void; reset: () => void; rotate: () => void };
 type Props = {
@@ -358,6 +364,14 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
   const floorId = view.level === 'floor' ? view.floorId : undefined;
   const modeledCanteen = getIndoorCanteen(floorId);
   const isFourthFloor = !!modeledCanteen;
+  const sampleStall = isFourthFloor
+    ? pickCanteenSampleStall(
+        floorId,
+        data.stalls.filter((s) => s.floorId === floorId),
+      )
+    : undefined;
+  const windowGuideRef = useRef<CanteenWindowGuideHandle>(null);
+  const windowGuideTargetRef = useRef<THREE.Vector3 | null>(null);
   const isYifuKiosk = view.venueId === 'v-yifu';
   const isNinanHut = view.venueId === 'v-hut';
   const isCart = view.venueId === 'v-south' || isYifuKiosk || isNinanHut;
@@ -632,6 +646,7 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
     renderer.domElement.addEventListener('pointerup', up);
     renderer.domElement.addEventListener('pointercancel', cancel);
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const projectedGuidePoint = new THREE.Vector3();
     let previousFrame = 0;
     renderer.setAnimationLoop((time) => {
       const delta = previousFrame ? Math.min((time - previousFrame) / 1000, 0.08) : 0;
@@ -677,6 +692,23 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       e.firstModelFrame = undefined;
       firstModelFrame?.(renderStarted);
       e.entranceMarkers?.update(camera);
+      const guideTarget = windowGuideTargetRef.current;
+      if (guideTarget && windowGuideRef.current) {
+        const width = renderer.domElement.clientWidth;
+        const height = renderer.domElement.clientHeight;
+        projectedGuidePoint.copy(guideTarget).project(camera);
+        const inView =
+          Math.abs(projectedGuidePoint.x) <= 0.96 &&
+          Math.abs(projectedGuidePoint.y) <= 0.96 &&
+          Math.abs(projectedGuidePoint.z) <= 1;
+        windowGuideRef.current.syncProjection(
+          ((projectedGuidePoint.x + 1) * width) / 2,
+          ((1 - projectedGuidePoint.y) * height) / 2,
+          inView,
+          width,
+          height,
+        );
+      }
       if (compass.current) {
         const pose = modelCompassPose(camera, compassNorth.current ?? { x: 0, z: -1 });
         const degrees = pose.bearing.toFixed(2), scale = pose.scale.toFixed(4);
@@ -1168,6 +1200,30 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
     engine.current?.entranceMarkers?.setHighlightedFloors(highlightedFloorIds, focusedFloorId);
   }, [highlightedFloorIds, focusedFloorId, view.level, view.venueId]);
   useEffect(() => {
+    if (isFourthFloor && selectedStall) {
+      dismissCanteenWindowGuide();
+    }
+    if (isFourthFloor && sampleStall && !error && !loadingModel && !paused && !selectedStall) {
+      const anchor = sampleStallAnchor3D(
+        sampleStall,
+        modeledCanteen?.facadeHeight ?? 3.75,
+        fourthView,
+      );
+      windowGuideTargetRef.current = new THREE.Vector3(anchor.x, anchor.y, anchor.z);
+    } else {
+      windowGuideTargetRef.current = null;
+    }
+  }, [
+    isFourthFloor,
+    sampleStall,
+    modeledCanteen?.facadeHeight,
+    fourthView,
+    error,
+    loadingModel,
+    paused,
+    selectedStall,
+  ]);
+  useEffect(() => {
     engine.current?.stallSelection?.select(selectedStall);
     engine.current?.content.traverse((obj) => {
       if (obj.userData.kind === 'stall' && obj.userData.baseColor) {
@@ -1247,6 +1303,22 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       )}
       {!error && !loadingModel && !paused && !selectedStall && (!(isFourthFloor || isYifuKiosk) || fourthView === '3d') && (
         <ModelInteractionGuide key={`${view.level}:${floorId ?? view.venueId}`} host={host} rotationMode={rotationMode} night={interfaceTheme === 'night'} getOccupiedRects={getGuideOccupiedRects} onMouseIntroChange={showGuideArrow} allowIntro={view.level === 'building'} />
+      )}
+      {isFourthFloor && sampleStall && !error && !loadingModel && !paused && (
+        <CanteenWindowGuide
+          ref={windowGuideRef}
+          key={floorId}
+          host={host}
+          sampleStall={sampleStall}
+          canteenName={modeledCanteen?.name ?? '食堂'}
+          night={interfaceTheme === 'night'}
+          active={!selectedStall}
+          onSelectSample={(id) => {
+            explore.current?.();
+            engine.current?.stallSelection?.select(id, true);
+            callback.current('stall', id);
+          }}
+        />
       )}
       {error && (
         <div className="scene-error">

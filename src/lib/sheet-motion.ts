@@ -37,6 +37,20 @@ export function mobileSidebarOffset(progress: number, travel: number) {
   return Math.max(0, Math.round(clamped * Math.max(0, travel) * 2) / 2);
 }
 
+/** Convert a desired mobile peek height (e.g. exposing the search box) into sheet progress [0..1]. */
+export function mobileSidebarPeekProgress(
+  expandedHeightPx: number,
+  peekHeightPx: number,
+  collapsedHeightPx: number,
+) {
+  const travel = Math.max(1, expandedHeightPx - collapsedHeightPx);
+  const clampedPeek = Math.max(
+    collapsedHeightPx,
+    Math.min(expandedHeightPx, peekHeightPx),
+  );
+  return settleSidebarProgress((expandedHeightPx - clampedPeek) / travel);
+}
+
 /** Compute mobile docked detail sheet vertical travel and initial progress. */
 export function detailSheetMetrics(viewportHeight: number, collapsedHeight?: number) {
   const fullHeight = Math.max(240, Math.round(viewportHeight));

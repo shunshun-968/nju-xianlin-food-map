@@ -18,7 +18,6 @@ import { ninanHutStall, type NinanMealMode } from '../data/ninan-hut';
 import './ninan-hut-marker.css';
 import { batchModel } from '../lib/model-batches';
 import { attachModelMouseControls } from '../lib/model-mouse-controls';
-import { attachModelKeyboardControls } from '../lib/model-keyboard-controls';
 import { createStallPickTargets } from '../lib/stall-picking';
 import { createStallSelection } from '../lib/stall-selection';
 import { createYifuKioskSelection } from '../lib/yifu-kiosk-selection';
@@ -68,7 +67,6 @@ type Engine = {
   renderer: THREE.WebGLRenderer;
   controls: OrbitControls;
   mouse: ReturnType<typeof attachModelMouseControls>;
-  keyboard: ReturnType<typeof attachModelKeyboardControls>;
   stallTargets?: ReturnType<typeof createStallPickTargets>;
   stallSelection?: ReturnType<typeof createStallSelection>;
   content: THREE.Group;
@@ -419,27 +417,6 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
     e.guideArrow?.group.traverseVisible(recordMesh);
     return occupied;
   }, []);
-  const resetView = useCallback(() => {
-    explore.current?.();
-    const e = engine.current;
-    if (e) {
-      e.mouse.reset();
-      e.keyboard.clear();
-      e.controls.autoRotate = false;
-      if (e.fourth) {
-        frameFourth(e, e.fourthMode || '3d');
-        return;
-      }
-      e.camera.zoom = 1;
-      e.followDefault = true;
-      e.frameGoal = undefined;
-      captureDefaultFrame(e, e.defaultFrame?.range ?? e.range, e.defaultFrame?.halfWidth ?? e.range);
-      updateProjection(e);
-      e.animating = true;
-    }
-  }, []);
-  const resetViewRef = useRef(resetView);
-  resetViewRef.current = resetView;
   useImperativeHandle(ref, () => ({
     zoom(factor) {
       explore.current?.();
@@ -451,7 +428,24 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
         e.camera.updateProjectionMatrix();
       }
     },
-    reset: resetView,
+    reset() {
+      explore.current?.();
+      const e = engine.current;
+      if (e) {
+        e.mouse.reset();
+        e.controls.autoRotate = false;
+        if (e.fourth) {
+          frameFourth(e, e.fourthMode || '3d');
+          return;
+        }
+        e.camera.zoom = 1;
+        e.followDefault = true;
+        e.frameGoal = undefined;
+        captureDefaultFrame(e, e.defaultFrame?.range ?? e.range, e.defaultFrame?.halfWidth ?? e.range);
+        updateProjection(e);
+        e.animating = true;
+      }
+    },
     rotate() {
       explore.current?.();
       const e = engine.current;
@@ -497,13 +491,12 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
     camera.position.set(0, 160, 95);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.screenSpacePanning = false;
     controls.maxPolarAngle = Math.PI / 2.15;
     controls.minZoom = 0.55;
     controls.maxZoom = 4;
     controls.mouseButtons = {
       LEFT: THREE.MOUSE.PAN,
-      MIDDLE: THREE.MOUSE.PAN,
+      MIDDLE: THREE.MOUSE.DOLLY,
       RIGHT: THREE.MOUSE.ROTATE,
     };
     controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
@@ -512,22 +505,9 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       if (engine.current) engine.current.animating = false;
       controls.autoRotate = false;
     };
-    const reportOrbit = (radians: number) => {
+    const mouse = attachModelMouseControls(renderer.domElement, controls, interact, setRotationMode, radians => {
       if (engine.current?.guideArrow)
         element.dispatchEvent(new CustomEvent('foodmap:model-orbit', { detail: radians }));
-    };
-    const mouse = attachModelMouseControls(
-      renderer.domElement,
-      controls,
-      interact,
-      setRotationMode,
-      reportOrbit,
-    );
-    const keyboard = attachModelKeyboardControls(controls, {
-      onInteract: interact,
-      onReset: () => resetViewRef.current(),
-      onOrbit: reportOrbit,
-      isPaused: () => pausedRef.current || !!engine.current?.preparing,
     });
     const content = new THREE.Group();
     scene.add(content);
@@ -546,7 +526,6 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       renderer,
       controls,
       mouse,
-      keyboard,
       content,
       goal: camera.position.clone(),
       focus: new THREE.Vector3(),
@@ -591,13 +570,13 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
     };
     let start: [number, number] | null = null;
     const down = (event: PointerEvent) => {
-      if (snapshotClick() && !mouse.isOrbiting()) {
+      if (snapshotClick() && !mouse.isActive()) {
         // 顶栏收起会平移默认取景。保留按下瞬间的射线，避免松开时目标已移动而漏点。
         pointerRay(event);
         serviceClick.down(event, raycaster.ray.clone());
       }
       explore.current?.();
-      start = event.button === 0 && !mouse.isOrbiting() ? [event.clientX, event.clientY] : null;
+      start = event.button === 0 && !mouse.isActive() ? [event.clientX, event.clientY] : null;
     };
     const move = (event: PointerEvent) => {
       if (snapshotClick()) serviceClick.move(event);
@@ -611,12 +590,12 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       start = null;
       if (snapshotClick()) {
         const ray = serviceClick.up(event);
-        if (!ray || mouse.isOrbiting()) return;
+        if (!ray || mouse.isActive()) return;
         raycaster.ray.copy(ray);
       } else {
         if (
         !origin ||
-        mouse.isOrbiting() ||
+        mouse.isActive() ||
         event.button !== 0 ||
         Math.hypot(event.clientX - origin[0], event.clientY - origin[1]) > 6
         ) return;
@@ -665,7 +644,6 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
         controls.target.lerp(e.focus, reduce ? 1 : 0.085);
         if (camera.position.distanceTo(e.goal) < 0.03) e.animating = false;
       }
-      keyboard.tick(delta, e.range, reducedMotion.matches);
       controls.update(delta);
       // Ignore clicks that leave the camera unchanged. Only actual navigation
       // releases the default framing, so opening a window card does not pin it.
@@ -730,7 +708,6 @@ export const MapScene = forwardRef<SceneHandle, Props>(function MapScene(
       renderer.domElement.removeEventListener('pointerup', up);
       renderer.domElement.removeEventListener('pointercancel', cancel);
       serviceClick.clear();
-      keyboard.dispose();
       mouse.dispose();
       controls.dispose();
       e.stallSelection?.dispose();

@@ -49,7 +49,7 @@ export const tenthCanteenFaces: IndoorCanteenFace[] = rows.map((row) => {
     photoNumber: row.photo,
     windowNumbers: row.numbers,
     windowLabels: row.numbers.map((n) => offerings[n] ?? '待补充'),
-    shopIds: row.numbers.map((n, index) => `${id}-w${n <= 4 || n >= 16 ? 1 : index + 1}`),
+    shopIds: row.numbers.map((n, index) => `${id}-w${n <= 5 || n >= 16 ? 1 : index + 1}`),
   };
 });
 export function tenthStallId(number: number): string {
@@ -67,27 +67,42 @@ export const tenthDumplingKiosk: Stall = {
   dishes: [],
 };
 // Derive picking and lighting footprints from the same coordinates as the model.
+// Windows 1–5 span 13.85m along the north wall (z = -14.2 .. -0.35); split into 3 contiguous
+// service areas under one stable stall ID so picking and spotlights evenly cover all 5 windows.
+const northRowX = NORTH_FRONT_X - (Math.sin(-Math.PI / 2) * KITCHEN_DEPTH) / 2;
+const northRowAreas = [
+  { x: northRowX, z: -11.6, width: 5.2, depth: KITCHEN_DEPTH, rotationY: -Math.PI / 2 },
+  { x: northRowX, z: -6.4, width: 5.2, depth: KITCHEN_DEPTH, rotationY: -Math.PI / 2 },
+  { x: northRowX, z: -2.075, width: 3.45, depth: KITCHEN_DEPTH, rotationY: -Math.PI / 2 },
+];
 const tenthWindowFootprints: Stall[] = [
   ...windows
-    .filter((w) => ![2, 3, 4, 17].includes(w.number))
+    .filter((w) => ![2, 3, 4, 5, 17].includes(w.number))
     .map((w) => ({
       id: tenthStallId(w.number),
       floorId: TENTH_CANTEEN_FLOOR_ID,
-      name: `${w.number === 1 ? '1—4' : w.number === 16 ? '16—17' : w.number}号 · ${offerings[w.number] ?? '售餐窗口'}`,
+      name: `${w.number === 1 ? '1—5' : w.number === 16 ? '16—17' : w.number}号 · ${offerings[w.number] ?? '售餐窗口'}`,
       category: offerings[w.number] ?? '待补充',
-      position: {
-        x: (w.number === 16 ? mainFaces[5].x : w.x) - (Math.sin(w.rotationY) * KITCHEN_DEPTH) / 2,
-        z: (w.number === 1 ? -9 : w.z) - (Math.cos(w.rotationY) * KITCHEN_DEPTH) / 2,
-        width: w.number === 1 ? 10.4 : w.number === 16 ? mainFaces[5].width : w.width,
-        depth: KITCHEN_DEPTH,
-        rotationY: w.rotationY,
-      },
+      position:
+        w.number === 1
+          ? northRowAreas[0]
+          : {
+              x:
+                (w.number === 16 ? mainFaces[5].x : w.x) -
+                (Math.sin(w.rotationY) * KITCHEN_DEPTH) / 2,
+              z: w.z - (Math.cos(w.rotationY) * KITCHEN_DEPTH) / 2,
+              width: w.number === 16 ? mainFaces[5].width : w.width,
+              depth: KITCHEN_DEPTH,
+              rotationY: w.rotationY,
+            },
+      ...(w.number === 1 ? { serviceAreas: northRowAreas.slice(1) } : {}),
       photoKey: null,
       dishes: [],
     })),
 ];
 
-const displayOnlyStallIds = new Set([tenthStallId(1), tenthStallId(5)]);
+// Keep legacy separate window-5 ID filtered out if an older database still holds it.
+const displayOnlyStallIds = new Set(['v-10-f1-photo-1-w5']);
 export function isTenthDisplayOnlyStall(id: string): boolean {
   return displayOnlyStallIds.has(id);
 }

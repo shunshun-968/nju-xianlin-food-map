@@ -206,7 +206,9 @@ function Guide({
           role="status"
           aria-live="polite"
         >
-          {rotationMode ? '旋转中·左键临时平移·右键/Esc退出' : mouseTitle}
+          {rotationMode
+            ? '旋转中 · WASD / 左键平移 · 右键 / Esc退出'
+            : 'WASD / 中键平移 · 右键 / Alt+左键 / QE旋转 · R重置'}
         </div>
       )}
       {phase !== 'done' &&

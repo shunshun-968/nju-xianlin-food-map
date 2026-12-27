@@ -224,3 +224,27 @@ test('crossing the azimuth wrap reports a short actual arc instead of a full rev
   assert.equal(h.angles.length, 1);
   assert.ok(h.angles[0] > 0 && h.angles[0] < 0.2);
 });
+
+test('holding right-drag or Alt+left-drag orbits while held without latching hover-orbit mode', (t) => {
+  const h = harness(t);
+  const startPos = h.camera.position.clone();
+  h.fire('pointerdown', { button: 2, buttons: 2, clientX: 300, clientY: 300 });
+  h.fire('pointermove', { button: 2, buttons: 2, clientX: 340, clientY: 310 });
+  assert.ok(startPos.distanceTo(h.camera.position) > 0.1);
+  assert.equal(h.mouse.isOrbiting(), true);
+  h.fire('pointerup', { button: 2, buttons: 0, clientX: 340, clientY: 310 });
+  assert.equal(h.mouse.isActive(), false);
+  assert.equal(h.mouse.isOrbiting(), false);
+
+  const afterRightDrag = h.camera.position.clone();
+  const altDown = h.fire('pointerdown', { button: 0, buttons: 1, altKey: true, clientX: 300, clientY: 300 });
+  assert.equal(altDown.defaultPrevented, true);
+  h.fire('pointermove', { button: 0, buttons: 1, altKey: true, clientX: 260, clientY: 290 });
+  assert.ok(afterRightDrag.distanceTo(h.camera.position) > 0.1);
+  assert.equal(h.mouse.isOrbiting(), true);
+  h.fire('pointerup', { button: 0, buttons: 0, altKey: true, clientX: 260, clientY: 290 });
+  assert.equal(h.mouse.isOrbiting(), false);
+  assert.equal(h.mouse.isActive(), false);
+
+  assert.equal(h.fire('mousedown', { button: 1 }).defaultPrevented, true);
+});

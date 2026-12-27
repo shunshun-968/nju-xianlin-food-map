@@ -8,23 +8,25 @@ import { windows } from '../src/models/tenth-canteen/layout.js';
 import { createStallPickTargets } from '../src/lib/stall-picking';
 import { readNavigation } from '../src/lib/use-app-navigation';
 
-test('tenth model belongs to floor 1; physical 16 and 17 share one selectable shop', () => {
+test('tenth model belongs to floor 1; physical 1–5 and 16–17 each share one selectable shop', () => {
   assert.equal(getIndoorCanteen('v-10-f1'), tenthCanteenSpec);
   assert.equal(getIndoorCanteen('v-10-f2'), facultyCanteenSpec);
   assert.notEqual(getIndoorCanteen('v-10-f1'), getIndoorCanteen('v-10-f2'));
   assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f2').length, 8);
-  assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f1').length, 11);
-  assert.equal(new Set(tenthCanteenStalls.map((s) => s.id)).size, 11);
-  for (const n of [2,3,4]) assert.equal(tenthStallId(n), tenthStallId(1));
-  assert.deepEqual(getIndoorWindow(tenthCanteenSpec,tenthStallId(1))?.windowNumbers,[1,2,3,4]);
+  assert.equal(catalog.stalls.filter((s) => s.floorId === 'v-10-f1').length, 12);
+  assert.equal(new Set(tenthCanteenStalls.map((s) => s.id)).size, 12);
+  for (const n of [2, 3, 4, 5]) assert.equal(tenthStallId(n), tenthStallId(1));
+  assert.deepEqual(getIndoorWindow(tenthCanteenSpec, tenthStallId(1))?.windowNumbers, [1, 2, 3, 4, 5]);
   assert.equal(tenthStallId(16), tenthStallId(17));
   assert.deepEqual(getIndoorWindow(tenthCanteenSpec, tenthStallId(16))?.windowNumbers, [16, 17]);
+  const northStall = tenthCanteenStalls.find((s) => s.id === tenthStallId(1));
+  assert.equal(northStall?.serviceAreas?.length, 2, 'windows 1–5 use 3 contiguous service areas for full spotlight coverage');
 });
 
-test('only windows 6–17 can be picked in plan and 3D', () => {
+test('all windows 1–17 can be picked in plan and 3D with 1–5 resolving to one stall', () => {
   const targets = createStallPickTargets(tenthCanteenStalls, {}, tenthDisplayOnlyStalls);
   for (const window of windows) {
-    const expected = window.number > 5 ? tenthStallId(window.number) : undefined;
+    const expected = tenthStallId(window.number);
     targets.setMode('plan');
     const normal = new THREE.Vector3(Math.sin(window.rotationY), 0, Math.cos(window.rotationY));
     const floorPoint = new THREE.Vector3(window.x, 0, window.z).addScaledVector(normal, -1);
@@ -41,6 +43,6 @@ test('only windows 6–17 can be picked in plan and 3D', () => {
   for (const number of [1, 5, 6]) {
     const id = tenthStallId(number);
     const url = new URL(`https://example.test/?floor=v-10-f1&stall=${id}`);
-    assert.equal(readNavigation(url).stallId, number > 5 ? id : null);
+    assert.equal(readNavigation(url).stallId, id);
   }
 });

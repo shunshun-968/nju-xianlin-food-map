@@ -723,7 +723,7 @@
 }
 @media (max-width: 700px) {
   .app.floating-shell #floating-header.header {
-    grid-template-columns: minmax(0, 1fr) 100px 26px auto auto;
+    grid-template-columns: minmax(0, 1fr) 100px auto auto auto;
   }
   .header-account {
     grid-column: 5;
@@ -1008,7 +1008,7 @@
 }
 @media (max-width: 420px) {
   .app.floating-shell #floating-header.header {
-    grid-template-columns: minmax(0, 1fr) 100px 26px auto;
+    grid-template-columns: minmax(0, 1fr) 100px auto auto;
   }
   .app.floating-shell #floating-header .header-location {
     display: none;
@@ -1019,7 +1019,7 @@
 }
 @media (max-width: 359px) {
   .app.floating-shell #floating-header.header {
-    grid-template-columns: minmax(0, 1fr) 92px 22px auto;
+    grid-template-columns: minmax(0, 1fr) 92px auto auto;
   }
   .account-entry {
     max-width: 74px;

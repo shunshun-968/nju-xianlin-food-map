@@ -214,6 +214,7 @@ export function AccountPanel({
   openFavorite,
   openComment,
   onOpenAdmin,
+  onFeedback,
   onContentChange,
   stallName,
 }: {
@@ -233,6 +234,7 @@ export function AccountPanel({
   openFavorite: (favorite: Favorite) => void;
   openComment: (stallId: string, commentId: string, single?: boolean) => void;
   onOpenAdmin: () => void;
+  onFeedback?: () => void;
   onContentChange: () => void;
   stallName: (id: string) => string | undefined;
 }) {
@@ -528,6 +530,21 @@ export function AccountPanel({
                         <button className="xhs-edit-chip" type="button" aria-haspopup="dialog"
                           onClick={() => { dialog.current?.close(); onClose(); onOpenAdmin(); }}>
                           管理后台
+                        </button>
+                      )}
+                      {onFeedback && (
+                        <button
+                          type="button"
+                          className="xhs-edit-chip"
+                          aria-haspopup="dialog"
+                          disabled={busy}
+                          onClick={() => {
+                            dialog.current?.close();
+                            onClose();
+                            onFeedback();
+                          }}
+                        >
+                          意见反馈
                         </button>
                       )}
                       <button

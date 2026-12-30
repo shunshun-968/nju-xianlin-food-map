@@ -347,6 +347,30 @@
   }
 }
 
+.app.floating-shell .about-letter-feedback {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  right: calc(max(12px, env(safe-area-inset-right)) + 52px);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #e4d8ef45;
+  border-radius: 22px;
+  background: rgba(34, 24, 52, 0.34);
+  color: var(--letter-heading);
+  font-size: 13px;
+}
+.app.floating-shell .about-letter-feedback:hover {
+  background: rgba(255, 224, 158, 0.16);
+  color: #fff6dc;
+}
+.app.floating-shell .about-letter-feedback:focus-visible {
+  outline: 2px solid #f7d996;
+  outline-offset: -2px;
+}
 .app.floating-shell .about-letter-close {
   position: fixed;
   top: max(12px, env(safe-area-inset-top));

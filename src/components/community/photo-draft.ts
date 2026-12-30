@@ -15,6 +15,7 @@ export function savePhotoDraft(key: string, files: File[]) {
     },
     () => {},
   );
+  return pending;
 }
 
 export async function prepareCommentDraft(stallId: string | null) {

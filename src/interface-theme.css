@@ -37,6 +37,12 @@
 .app.floating-shell .header-location {
   margin-left: auto;
 }
+@media (min-width: 1101px) {
+  .app.floating-shell .header:has(.nav-feedback) .brand {
+    flex-basis: calc(var(--desktop-sidebar-width) - 22px);
+    min-width: min-content;
+  }
+}
 @media (min-width: 701px) and (max-width: 1100px) {
   .app.floating-shell .header {
     gap: 16px;
@@ -70,7 +76,7 @@
     font-size: 8px;
     letter-spacing: 1px;
   }
-  .app.floating-shell .header-nav .about {
+  .app.floating-shell .header-nav :is(.about, .nav-feedback) {
     width: 30px;
     padding: 0;
     justify-content: center;
@@ -88,7 +94,7 @@
 @media (max-width: 700px) {
   .app.floating-shell .header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 100px 26px auto;
+    grid-template-columns: minmax(0, 1fr) 100px auto auto;
     grid-template-rows: 1fr;
     column-gap: 10px;
     row-gap: 0;
@@ -148,12 +154,13 @@
     letter-spacing: 0.8px;
     line-height: 1.15;
   }
-  .app.floating-shell .header-nav .about {
+  .app.floating-shell .header-nav :is(.about, .nav-feedback) {
     font-size: 0;
     padding: 0;
     width: 26px;
     height: 32px;
     justify-content: center;
+    gap: 0;
   }
   .app.floating-shell .header-nav {
     grid-column: 3;
@@ -161,9 +168,14 @@
     justify-self: center;
     align-self: center;
   }
-  .app.floating-shell .header-nav .about .ui-icon {
+  .app.floating-shell .header-nav :is(.about, .nav-feedback) .ui-icon {
     width: 16px;
     height: 16px;
+  }
+}
+@media (min-width: 421px) and (max-width: 450px) {
+  .app.floating-shell .header:has(.nav-feedback) {
+    column-gap: 7px;
   }
 }
 @media (max-width: 420px) {
@@ -179,7 +191,7 @@
   .app.floating-shell .header {
     padding-inline: 8px;
     column-gap: 6px;
-    grid-template-columns: minmax(0, 1fr) 92px 22px auto;
+    grid-template-columns: minmax(0, 1fr) 92px auto auto;
   }
   .app.floating-shell .brand strong {
     font-size: 14px;
@@ -194,7 +206,7 @@
   .app.floating-shell .theme-toggle {
     width: 92px;
   }
-  .app.floating-shell .header-nav .about {
+  .app.floating-shell .header-nav :is(.about, .nav-feedback) {
     width: 22px;
   }
   .app.floating-shell .header-location {

@@ -24,6 +24,7 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
   const stall = `${id}-w1`;
   const identities = ['reader', 'other', 'staff'].map((name) => `${name}-${suffix}`);
   const photos = await mkdtemp(join(tmpdir(), 'foodmap-photos-'));
+  const feedbackIds = [];
   let origin;
   let handle;
   const server = createServer((req, res) => {
@@ -37,6 +38,8 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
         'DELETE FROM app.audit_log WHERE target_id=$1 OR actor_id IN(SELECT user_id FROM app.auth_identities WHERE subject=ANY($2::text[]))',
         [stall, identities],
       );
+      if (feedbackIds.length)
+        await db.query('DELETE FROM app.feedback WHERE id=ANY($1::uuid[])', [feedbackIds]);
       await db.query('DELETE FROM app.stalls WHERE id=$1', [stall]);
       await db.query('DELETE FROM app.floors WHERE id=$1', [floor]);
       await db.query('DELETE FROM app.venues WHERE id=$1', [id]);
@@ -158,6 +161,290 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
     await rejectAdmin(403, call(`${adminPath}/${path}`, owner));
     await status(200, call(`${adminPath}/${path}`, admin));
   }
+  await t.test('members submit text feedback and only admins can read or process it', async () => {
+    const feedbackPath = `${prefix}/feedback`;
+    const adminFeedbackPath = `${adminPath}/feedback`;
+    const feedback = { category: 'experience', location: '校园地图', body: '希望地图入口更好找' };
+    const processedStatus = { status: 'processed' };
+    await status(401, post(feedbackPath, null, feedback));
+    await status(400, post(feedbackPath, other, { ...feedback, body: '  ' }));
+    await rejectAdmin(401, call(adminFeedbackPath));
+    await rejectAdmin(403, call(adminFeedbackPath, other));
+
+    const { id: feedbackId } = await (await status(201, post(feedbackPath, other, feedback))).json();
+    feedbackIds.push(feedbackId);
+    const itemPath = `${adminFeedbackPath}/${feedbackId}`;
+    await rejectAdmin(403, patch(itemPath, other, processedStatus));
+    const pending = await (await status(200, call(adminFeedbackPath, admin))).json();
+    const item = pending.items.find((row) => row.id === feedbackId);
+    assert.equal(item?.status, 'pending');
+    assert.equal(item?.category, feedback.category);
+    assert.equal(item?.location, feedback.location);
+    assert.equal(item?.body, feedback.body);
+    assert.equal(item?.source, null);
+    assert.equal(item?.venueId, null);
+    assert.equal(item?.stallId, null);
+    assert.deepEqual(item?.attachments, []);
+
+    const handled = await (await status(200, patch(itemPath, admin, processedStatus))).json();
+    assert.equal(handled.status, 'processed');
+    assert.ok(Number.isFinite(Date.parse(handled.processedAt)));
+    assert.deepEqual(
+      await (await status(200, patch(itemPath, admin, processedStatus))).json(),
+      handled,
+    );
+    const after = await (await status(200, call(adminFeedbackPath, admin))).json();
+    assert.ok(!after.items.some((row) => row.id === feedbackId));
+    const processed = await (await status(200, call(`${adminFeedbackPath}?status=processed`, admin))).json();
+    assert.equal(processed.items.find((row) => row.id === feedbackId)?.processedAt, handled.processedAt);
+  });
+  await t.test('feedback links published locations and retries create one record per member', async (t) => {
+    const feedbackPath = `${prefix}/feedback`;
+    const adminFeedbackPath = `${adminPath}/feedback`;
+    const anotherVenue = `${id}-other`;
+    await db.query(
+      `INSERT INTO app.venues(id,name,short_name,area,kind,campus_x,campus_z,footprint_width,footprint_depth,coordinate_system,published)
+       SELECT $1,'另一试验食堂','另一试验食堂',area,kind,campus_x,campus_z,footprint_width,footprint_depth,coordinate_system,true
+       FROM app.venues WHERE id=$2`,
+      [anotherVenue, id],
+    );
+    t.after(() => db.query('DELETE FROM app.venues WHERE id=$1', [anotherVenue]));
+
+    const submissionId = randomUUID();
+    const feedback = {
+      category: 'dining', location: '取餐台附近', body: `关联反馈 ${suffix}`, venueId: id, stallId: stall,
+      submissionId, source: 'stall',
+    };
+    async function expectError(statusCode, error, fields) {
+      const response = await status(statusCode, post(feedbackPath, other, fields));
+      assert.deepEqual(await response.json(), { error });
+    }
+    for (const fields of [
+      { ...feedback, venueId: null },
+      { ...feedback, venueId: anotherVenue },
+      { ...feedback, venueId: `${id}-missing` },
+      { ...feedback, stallId: `${stall}-missing` },
+    ]) {
+      await expectError(400, 'INVALID_FEEDBACK_LOCATION', fields);
+    }
+    await expectError(400, 'INVALID_FEEDBACK_SUBMISSION', { ...feedback, submissionId: 'invalid' });
+    await expectError(400, 'INVALID_FEEDBACK_SOURCE', { ...feedback, source: 'invalid' });
+    await db.query('UPDATE app.stalls SET active=false WHERE id=$1', [stall]);
+    try {
+      await expectError(400, 'INVALID_FEEDBACK_LOCATION', feedback);
+    } finally {
+      await db.query('UPDATE app.stalls SET active=true WHERE id=$1', [stall]);
+    }
+    await db.query('UPDATE app.venues SET published=false WHERE id=$1', [id]);
+    try {
+      await expectError(400, 'INVALID_FEEDBACK_LOCATION', { ...feedback, stallId: null });
+    } finally {
+      await db.query('UPDATE app.venues SET published=true WHERE id=$1', [id]);
+    }
+
+    const responses = await Promise.all([
+      post(feedbackPath, other, feedback),
+      post(feedbackPath, other, { ...feedback, body: `  ${feedback.body}  ` }),
+    ]);
+    const receipts = await Promise.all(responses.map((response) => response.json()));
+    for (const { id: feedbackId } of receipts) {
+      if (feedbackId && !feedbackIds.includes(feedbackId)) feedbackIds.push(feedbackId);
+    }
+    assert.deepEqual(responses.map((response) => response.status).sort(), [200, 201], JSON.stringify(receipts));
+    const { id: linkedId } = receipts[0];
+    assert.equal(receipts[1].id, linkedId);
+    assert.equal((await db.query('SELECT id FROM app.feedback WHERE submission_id=$1', [submissionId])).rowCount, 1);
+    await expectError(409, 'FEEDBACK_SUBMISSION_CONFLICT', { ...feedback, body: '不同的反馈' });
+    await expectError(409, 'FEEDBACK_SUBMISSION_CONFLICT', { ...feedback, source: 'account' });
+
+    const { id: otherMemberId } = await (await status(201, post(feedbackPath, owner, feedback))).json();
+    feedbackIds.push(otherMemberId);
+    assert.notEqual(otherMemberId, linkedId);
+    const venueOnly = { ...feedback, stallId: null, submissionId: randomUUID() };
+    const { id: venueOnlyId } = await (await status(201, post(feedbackPath, other, venueOnly))).json();
+    feedbackIds.push(venueOnlyId);
+
+    await db.query("UPDATE app.venues SET name='食堂改名后' WHERE id=$1", [id]);
+    try {
+      const { items } = await (await status(200, call(adminFeedbackPath, admin))).json();
+      const linked = items.find((row) => row.id === linkedId);
+      assert.equal(linked?.venueId, id);
+      assert.equal(linked?.venueName, '试验食堂');
+      assert.equal(linked?.stallId, stall);
+      assert.equal(linked?.stallName, '原窗口');
+      assert.equal(linked?.location, feedback.location);
+      assert.equal(linked?.source, 'stall');
+      const venueItem = items.find((row) => row.id === venueOnlyId);
+      assert.equal(venueItem?.venueId, id);
+      assert.equal(venueItem?.venueName, '试验食堂');
+      assert.equal(venueItem?.stallId, null);
+      assert.equal(venueItem?.stallName, null);
+    } finally {
+      await db.query("UPDATE app.venues SET name='试验食堂' WHERE id=$1", [id]);
+    }
+  });
+  const png = await sharp({ create: { width: 12, height: 10, channels: 3, background: 'red' } })
+    .png()
+    .toBuffer();
+  const validImage = new Blob([png], { type: 'image/png' });
+  await t.test('feedback attachments are stored with the feedback and downloadable only by admins', async () => {
+    const feedbackPath = `${prefix}/feedback`;
+    const adminFeedbackPath = `${adminPath}/feedback`;
+    const body = `附件反馈 ${suffix}`;
+    const submissionId = randomUUID();
+    const pdf = Buffer.from('%PDF-1.7\n%%EOF\n');
+    const imageFile = [validImage, '校园截图.png'];
+    const pdfFile = [new Blob([pdf], { type: 'application/octet-stream' }), '说明.pdf'];
+    function submit(token, files) {
+      const form = new FormData();
+      form.append('category', 'menu');
+      form.append('source', 'menu');
+      form.append('body', body);
+      form.append('venueId', id);
+      form.append('stallId', stall);
+      form.append('submissionId', submissionId);
+      for (const [blob, name] of files) form.append('attachments', blob, name);
+      return call(feedbackPath, token, { method: 'POST', body: form });
+    }
+    async function expectUploadError(statusCode, error, files) {
+      const response = await status(statusCode, submit(other, files));
+      assert.deepEqual(await response.json(), { error });
+    }
+
+    await status(401, submit(null, [imageFile]));
+    await expectUploadError(400, 'TOO_MANY_ATTACHMENTS', Array(4).fill(imageFile));
+    await expectUploadError(400, 'INVALID_FEEDBACK_FORM', [[new Blob([]), 'empty.png']]);
+    const mislabeledFile = [new Blob([png], { type: 'application/pdf' }), 'wrong.pdf'];
+    await expectUploadError(415, 'UNSUPPORTED_ATTACHMENT', [imageFile, mislabeledFile]);
+    await expectUploadError(415, 'UNSUPPORTED_ATTACHMENT', [[
+      new Blob(['<svg/>'], { type: 'image/png' }), 'unsupported.png',
+    ]]);
+    const half = [new Blob([Buffer.alloc(4 * 1024 * 1024 + 1)]), 'oversize.pdf'];
+    await expectUploadError(413, 'BODY_TOO_LARGE', [half, half]);
+    const { rowCount } = await db.query('SELECT id FROM app.feedback WHERE body=$1', [body]);
+    assert.equal(rowCount, 0);
+
+    const { id: feedbackId } = await (await status(201, submit(other, [imageFile, pdfFile]))).json();
+    feedbackIds.push(feedbackId);
+    const retry = await status(200, submit(other, [imageFile, pdfFile]));
+    assert.equal((await retry.json()).id, feedbackId);
+    const changedPdf = [new Blob(['%PDF-1.6\n%%EOF\n'], { type: 'application/octet-stream' }), pdfFile[1]];
+    await expectUploadError(409, 'FEEDBACK_SUBMISSION_CONFLICT', [imageFile, changedPdf]);
+    assert.equal((await db.query('SELECT id FROM app.feedback WHERE submission_id=$1', [submissionId])).rowCount, 1);
+    assert.equal((await db.query('SELECT id FROM app.feedback_attachments WHERE feedback_id=$1', [feedbackId])).rowCount, 2);
+    const itemPath = `${adminFeedbackPath}/${feedbackId}`;
+    const pending = await (await status(200, call(adminFeedbackPath, admin))).json();
+    const item = pending.items.find((row) => row.id === feedbackId);
+    assert.equal(item?.body, body);
+    assert.equal(item?.category, 'menu');
+    assert.equal(item?.source, 'menu');
+    assert.equal(item?.venueId, id);
+    assert.equal(item?.stallId, stall);
+    const { attachments } = item;
+    assert.deepEqual(attachments.map(({ name, contentType, bytes }) => ({ name, contentType, bytes })), [
+      { name: '校园截图.png', contentType: 'image/png', bytes: png.length },
+      { name: '说明.pdf', contentType: 'application/pdf', bytes: pdf.length },
+    ]);
+
+    const imagePath = `${itemPath}/attachments/${attachments[0].id}`;
+    await rejectAdmin(401, call(imagePath));
+    await rejectAdmin(403, call(imagePath, other));
+    await status(404, call(`${adminFeedbackPath}/${randomUUID()}/attachments/${attachments[0].id}`, admin));
+    for (const [index, expected] of [png, pdf].entries()) {
+      const { id, name } = attachments[index];
+      const response = await status(200, call(`${itemPath}/attachments/${id}`, admin));
+      assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+      assert.match(response.headers.get('cache-control'), /\bno-store\b/);
+      assert.equal(decodeURIComponent(response.headers.get('content-disposition')), `attachment; filename*=UTF-8''${name}`);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), expected);
+    }
+
+    await status(200, patch(itemPath, admin, { status: 'processed' }));
+    const processed = await (await status(200, call(`${adminFeedbackPath}?status=processed`, admin))).json();
+    assert.deepEqual(processed.items.find((row) => row.id === feedbackId)?.attachments, attachments);
+  });
+  await t.test('admin feedback filters and CSV export share the same selection', async () => {
+    const path = `${adminPath}/feedback`;
+    for (const endpoint of [`${path}/options`, `${path}/export`]) {
+      await rejectAdmin(401, call(endpoint));
+      await rejectAdmin(403, call(endpoint, owner));
+    }
+
+    const body = ' =1+1, "菜单"\n第二行';
+    const midnight = '2024-03-03T16:00:00.000Z';
+    async function addFeedback({
+      createdAt = midnight,
+      category = 'menu',
+      venueId = id,
+      stallId = stall,
+      state = 'pending',
+    } = {}) {
+      const feedbackId = randomUUID();
+      feedbackIds.push(feedbackId);
+      await db.query(
+        `INSERT INTO app.feedback(id,user_id,category,body,status,created_at,processed_at,
+          venue_id,stall_id,venue_name,stall_name,source)
+         VALUES($1,(SELECT user_id FROM app.auth_identities WHERE subject=$2),$3,$4,$5,$6::timestamptz,
+          CASE WHEN $5='processed' THEN $6::timestamptz ELSE NULL END,$7,$8,$9,$10,'menu')`,
+        [feedbackId, identities[0], category, body, state, createdAt, venueId, stallId,
+          venueId ? '试验食堂' : null, stallId ? '原窗口' : null],
+      );
+      return feedbackId;
+    }
+    const matched = await addFeedback();
+    const processed = await addFeedback({ state: 'processed' });
+    const venueOnly = await addFeedback({ stallId: null });
+    const withoutPlace = await addFeedback({ venueId: null, stallId: null });
+    const differentCategory = await addFeedback({ category: 'experience' });
+    const previousDay = await addFeedback({ createdAt: '2024-03-03T15:59:59.999Z' });
+    const followingDay = await addFeedback({ createdAt: '2024-03-04T16:00:00.000Z' });
+    const atDay = { from: '2024-03-04', to: '2024-03-04' };
+    const filters = { ...atDay, category: 'menu', venueId: id, stallId: stall };
+    async function idsFor(params) {
+      const response = await status(200, call(`${path}?${new URLSearchParams(params)}`, admin));
+      const { items } = await response.json();
+      return items.map((item) => item.id).sort();
+    }
+    assert.deepEqual(await idsFor(filters), [matched]);
+    assert.deepEqual(await idsFor({ ...filters, status: 'processed' }), [processed]);
+    assert.deepEqual(await idsFor({ ...filters, stallId: '' }), [matched, venueOnly].sort());
+    assert.deepEqual(await idsFor({ ...filters, stallId: '', venueId: '' }),
+      [matched, venueOnly, withoutPlace].sort());
+    assert.deepEqual(await idsFor({ ...filters, category: '' }), [matched, differentCategory].sort());
+    assert.deepEqual(await idsFor({ ...filters, stallId: `${stall}-unknown` }), []);
+
+    const options = await (await status(200, call(`${path}/options`, admin))).json();
+    assert.deepEqual(options.venues.filter((venue) => venue.id === id), [{ id, name: '试验食堂' }]);
+    assert.deepEqual(options.stalls.filter((window) => window.id === stall),
+      [{ id: stall, venueId: id, name: '原窗口' }]);
+    for (const params of [
+      { category: 'unknown-category' }, { venueId: 'invalid id' }, { stallId: 'invalid id' },
+      { from: '2024-02-30' }, { from: '2024-03-05', to: '2024-03-04' },
+    ]) {
+      const query = new URLSearchParams(params);
+      for (const endpoint of [path, `${path}/export`]) {
+        const response = await status(400, call(`${endpoint}?${query}`, admin));
+        assert.deepEqual(await response.json(), { error: 'INVALID_FEEDBACK_FILTER' });
+      }
+    }
+
+    const before = Buffer.from(JSON.stringify([midnight, matched])).toString('base64url');
+    assert.deepEqual(await idsFor({ ...filters, before }), []);
+    const csvResponse = await status(200, call(`${path}/export?${new URLSearchParams({ ...filters, before })}`, admin));
+    assert.match(csvResponse.headers.get('content-type'), /^text\/csv\b/i);
+    assert.match(csvResponse.headers.get('content-disposition'), /^attachment\b/i);
+    assert.match(csvResponse.headers.get('cache-control'), /\bno-store\b/i);
+    const bytes = Buffer.from(await csvResponse.arrayBuffer());
+    assert.equal(bytes.toString('hex', 0, 3), 'efbbbf');
+    const csv = bytes.toString('utf8', 3);
+    assert.equal(csv.split(/\r?\n/, 1)[0].replaceAll('"', ''),
+      '反馈编号,状态,分类,来源,餐饮地点,窗口,补充位置,反馈内容,提交时间（北京时间）,处理时间（北京时间）,附件数量');
+    assert.ok(csv.includes(matched));
+    for (const excluded of [processed, venueOnly, withoutPlace, differentCategory, previousDay, followingDay])
+      assert.ok(!csv.includes(excluded));
+    assert.ok(csv.includes('菜单纠错'));
+    assert.ok(csv.includes(`"'${body.replaceAll('"', '""')}"`));
+  });
   await rejectAdmin(401, call(`${endpoint}/profile`));
   const adminStalls = await (await status(200, call(`${adminPath}/stalls`, admin))).json();
   assert.deepEqual(adminStalls.items.find((row) => row.id === stall), {
@@ -277,10 +564,6 @@ test('isolated community roles, publishing, concurrency, paging, directly publis
   await status(404, call(`${endpoint}/comments/${legacy.rows[0].id}`));
   await status(404, call(`${endpoint}/comments/${legacy.rows[0].id}`, owner));
 
-  const png = await sharp({ create: { width: 12, height: 10, channels: 3, background: 'red' } })
-    .png()
-    .toBuffer();
-  const validImage = new Blob([png], { type: 'image/png' });
   const invalidImage = new Blob(['<svg/>'], { type: 'image/png' });
   const corruptImage = new Blob([png.subarray(0, 20)], { type: 'image/png' });
   const animation = await sharp(Buffer.concat([Buffer.alloc(12, 40), Buffer.alloc(12, 200)]), {

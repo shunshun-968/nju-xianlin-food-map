@@ -89,6 +89,15 @@ const labels: Record<string, string> = {
   INVALID_COMMENT_FORM: '评论和照片无法读取，请重新选择照片。',
   TOO_MANY_PHOTOS: '一条评论最多添加 4 张照片。',
   UNSUPPORTED_IMAGE: '请选择 JPEG、PNG 或 WebP 图片。',
+  INVALID_FEEDBACK_FORM: '无法读取反馈或附件，请检查后再试。',
+  INVALID_FEEDBACK_SOURCE: '反馈入口已失效，请关闭表单后重新打开。',
+  INVALID_FEEDBACK_LOCATION: '所选餐饮地点或窗口已变更，请重新选择。',
+  INVALID_FEEDBACK_SUBMISSION: '反馈提交标识无效，请关闭表单后重新填写。',
+  INVALID_FEEDBACK_FILTER: '筛选条件无效，请检查分类、地点和日期范围。',
+  FEEDBACK_EXPORT_LIMIT: '结果超过 5000 条，请缩小筛选范围后再导出。',
+  FEEDBACK_SUBMISSION_CONFLICT: '这次提交与先前收到的内容不一致，请修改后重试。',
+  TOO_MANY_ATTACHMENTS: '一条反馈最多添加 3 个附件。',
+  UNSUPPORTED_ATTACHMENT: '附件须为 JPG、PNG、WebP 图片或 PDF 文件。',
   BODY_TOO_LARGE: '提交内容超过大小限制。',
   INVALID_TEXT: '请检查文字内容和长度。',
   INVALID_PARENT: '回复的目标评论无效。',
@@ -153,6 +162,14 @@ export function adminCommentImageUrl(id: string) {
   return `${apiBase()}/api/community/admin/comment-images/${encodeURIComponent(id)}/file`;
 }
 
+function adminFeedbackAttachmentPath(feedbackId: string, attachmentId: string) {
+  return `/api/community/admin/feedback/${encodeURIComponent(feedbackId)}/attachments/${encodeURIComponent(attachmentId)}`;
+}
+
+export function adminFeedbackAttachmentUrl(feedbackId: string, attachmentId: string) {
+  return `${apiBase()}${adminFeedbackAttachmentPath(feedbackId, attachmentId)}`;
+}
+
 export function avatarUrl(id: string) {
   return `${apiBase()}/api/community/avatars/${encodeURIComponent(id)}/file`;
 }
@@ -175,7 +192,7 @@ export function sendPresence(clientId: string, leaving = false) {
   }).catch(() => {});
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestResponse(path: string, init?: RequestInit) {
   const base = apiBase();
   if (!base) throw Error(labels.LOGIN_UNAVAILABLE);
   const res = await fetch(`${base}${path}`, { ...init, credentials: 'same-origin' }).catch(
@@ -184,14 +201,38 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       throw Error('无法连接服务，请稍后重试。');
     },
   );
-  const data = await res.json().catch(() => null);
   if (!res.ok) {
+    const data = await res.json().catch(() => null);
     if (res.status === 401 && data?.error === 'LOGIN_REQUIRED')
       window.dispatchEvent(new Event(sessionRejected));
     throw Error(labels[data?.error] ?? `服务暂不可用（${res.status}）`);
   }
+  return res;
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await requestResponse(path, init);
+  const data = await res.json().catch(() => null);
   if (data === null) throw Error('服务响应异常，请稍后重试。');
   return data as T;
+}
+
+export async function adminFeedbackCsv(query: string, signal: AbortSignal) {
+  const res = await requestResponse(`/api/community/admin/feedback/export?${query}`, { signal });
+  if (!res.headers.get('Content-Type')?.startsWith('text/csv'))
+    throw Error('未收到 CSV 导出文件，请稍后重试。');
+  return res.blob();
+}
+
+export async function adminFeedbackAttachment(
+  feedbackId: string,
+  attachmentId: string,
+  signal: AbortSignal,
+) {
+  const res = await requestResponse(adminFeedbackAttachmentPath(feedbackId, attachmentId), { signal });
+  if (res.headers.get('Content-Type')?.split(';')[0].trim() !== 'application/octet-stream')
+    throw Error('无法读取附件，请试试下载。');
+  return res.blob();
 }
 
 export function change<T = unknown>(path: string, method: string, data?: object): Promise<T> {

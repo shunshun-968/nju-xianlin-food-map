@@ -9,11 +9,12 @@ import './about-letter.css';
 type Props = {
   dialogRef: Ref<HTMLElement>;
   onClose: () => void;
+  onFeedback?: () => void;
   night: boolean;
 };
 
 /** 原图笔迹先解码为透明图片，准备完毕后才挂载信纸、展开动画与右上角暖光台灯。 */
-export function AboutLetter({ dialogRef, onClose, night }: Props) {
+export function AboutLetter({ dialogRef, onClose, onFeedback, night }: Props) {
   const [assets, setAssets] = useState(aboutLetterAssets.peek);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -82,6 +83,17 @@ export function AboutLetter({ dialogRef, onClose, night }: Props) {
         <h2 id="about-title" className="about-letter-accessible">
           关于食光
         </h2>
+        {onFeedback && (
+          <button
+            type="button"
+            className="about-letter-feedback"
+            aria-haspopup="dialog"
+            disabled={closing}
+            onClick={onFeedback}
+          >
+            <UiIcon name="message" size={16} /> 意见反馈
+          </button>
+        )}
         <button className="about-letter-close" onClick={requestClose} aria-label="关闭说明">
           <UiIcon name="close" size={20} />
         </button>

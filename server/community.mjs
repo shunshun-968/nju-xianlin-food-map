@@ -1,6 +1,10 @@
+import { createHash, randomUUID } from 'node:crypto';
 import { asCommunity } from './community-db.mjs';
+import {
+  feedbackCategories, feedbackCsv, feedbackFilters, feedbackFilterSql, feedbackOptions, feedbackSources,
+} from './feedback-admin.mjs';
 import { fail, readBytes, readJson, sendJson, text } from './http.mjs';
-import { photoByteLimit } from './photo-storage.mjs';
+import { photoByteLimit, photoFormat } from './photo-storage.mjs';
 import fieldPhotos from '../src/data/window-photo-keys.json' with { type: 'json' };
 import {
   lockProfile, officialImageLimit, officialImagesSql, officialUploadKey, publishProfile, readProfile,
@@ -32,6 +36,7 @@ const activityActions = new Set([
 const presenceTtlMs = 75_000;
 const presenceMaxEntries = 10_000;
 const pageSize = 20;
+const feedbackAttachmentLimit = 3;
 const toggleTables = { likes: 'stall_likes', favorites: 'stall_favorites' };
 async function adminStalls(db) {
   const { rows } = await db.query(`SELECT s.id,s.active,v.id AS "venueId",v.name AS "venueName",
@@ -75,17 +80,62 @@ async function logActivity(db, action, stall = null, targetId = null, detail = {
   ]);
 }
 
-async function readUploadForm(req) {
+async function readUploadForm(req, invalidForm = 'INVALID_COMMENT_FORM') {
   if (req.headers['content-type']?.split(';')[0] !== 'multipart/form-data')
-    throw fail(400, 'INVALID_COMMENT_FORM');
+    throw fail(400, invalidForm);
   const bytes = await readBytes(req, photoByteLimit + 32_768);
   try {
     return await new Response(bytes, {
       headers: { 'Content-Type': req.headers['content-type'] },
     }).formData();
   } catch {
-    throw fail(400, 'INVALID_COMMENT_FORM');
+    throw fail(400, invalidForm);
   }
+}
+
+async function readFeedbackAttachments(files) {
+  if (files.length > feedbackAttachmentLimit) throw fail(400, 'TOO_MANY_ATTACHMENTS');
+  if (files.some((file) => !(file instanceof File) || !file.size))
+    throw fail(400, 'INVALID_FEEDBACK_FORM');
+  if (files.reduce((total, file) => total + file.size, 0) > photoByteLimit)
+    throw fail(413, 'BODY_TOO_LARGE');
+
+  const attachments = [];
+  for (const file of files) {
+    const contents = Buffer.from(await file.arrayBuffer());
+    const image = photoFormat(contents);
+    const pdf = /^%PDF-[12]\.[0-9][\r\n]/.test(contents.toString('latin1', 0, 9));
+    const contentType = image ? `image/${image}` : pdf ? 'application/pdf' : '';
+    if (!contentType || (file.type && file.type !== 'application/octet-stream' && file.type !== contentType))
+      throw fail(415, 'UNSUPPORTED_ATTACHMENT');
+    const extension = image === 'jpeg' ? '.jpg' : `.${image || 'pdf'}`;
+    const stem = file.name.split(/[\\/]/).at(-1).replace(/\.[^.]*$/u, '')
+      .replace(/[<>:"|?*\p{Cc}\p{Cf}]/gu, '_').trim();
+    const name = [...(stem || 'attachment')].slice(0, 120 - extension.length).join('') + extension;
+    attachments.push({ name, contentType, contents });
+  }
+  return attachments;
+}
+
+function optionalFeedbackId(value, pattern, error) {
+  if (value == null || value === '') return null;
+  if (typeof value !== 'string' || !pattern.test(value)) throw fail(400, error);
+  return value;
+}
+
+async function feedbackLocationNames(db, venue, stall) {
+  if (!venue) return { venueName: null, stallName: null };
+  const { rows: [place] } = await db.query(
+    `SELECT v.name AS "venueName",coalesce(p.name,s.name) AS "stallName"
+     FROM app.venues v
+     LEFT JOIN (app.stalls s JOIN app.floors f ON f.id=s.floor_id)
+       ON f.venue_id=v.id AND s.id=$2 AND s.active
+     LEFT JOIN app.stall_profiles p ON p.stall_id=s.id
+     WHERE v.id=$1 AND v.published AND ($2::text IS NULL OR s.id IS NOT NULL)`,
+    [venue, stall],
+  );
+  if (!place) throw fail(400, 'INVALID_FEEDBACK_LOCATION');
+  return place;
 }
 
 async function readAvatarUpload(req) {
@@ -406,6 +456,131 @@ export function createCommunityHandler({
       }
       const run = (action) => asCommunity(pool, actor, action);
       if (parts.length > 5) throw fail(404, 'NOT_FOUND');
+      if (collection === 'feedback' && key === undefined && method === 'POST') {
+        const hasForm = req.headers['content-type']?.split(';')[0] === 'multipart/form-data';
+        if (hasForm) {
+          if (uploading >= 3) throw fail(429, 'UPLOAD_BUSY');
+          uploading++;
+        }
+        try {
+          const form = hasForm ? await readUploadForm(req, 'INVALID_FEEDBACK_FORM') : null;
+          const input = form ? Object.fromEntries(form) : await readJson(req);
+          const { category, location: rawLocation, body: rawBody } = input;
+          const source = input.source ?? null;
+          if (typeof category !== 'string' || !Object.hasOwn(feedbackCategories, category))
+            throw fail(400, 'INVALID_FEEDBACK_CATEGORY');
+          if (source !== null && (typeof source !== 'string' || !Object.hasOwn(feedbackSources, source)))
+            throw fail(400, 'INVALID_FEEDBACK_SOURCE');
+          const location = text(typeof rawLocation === 'string' ? rawLocation.trim() : rawLocation, 120, true) ?? '';
+          const body = text(rawBody, 2000);
+          const venue = optionalFeedbackId(input.venueId, stallId, 'INVALID_FEEDBACK_LOCATION');
+          const stall = optionalFeedbackId(input.stallId, stallId, 'INVALID_FEEDBACK_LOCATION');
+          if (stall && !venue) throw fail(400, 'INVALID_FEEDBACK_LOCATION');
+          const submission = optionalFeedbackId(input.submissionId, uuid, 'INVALID_FEEDBACK_SUBMISSION')?.toLowerCase();
+          const attachments = form ? await readFeedbackAttachments(form.getAll('attachments')) : [];
+          const fingerprint = submission ? createHash('sha256').update(JSON.stringify([
+            category, location, body, venue, stall,
+            attachments.map(({ name, contentType, contents }) => [
+              name, contentType, createHash('sha256').update(contents).digest('hex'),
+            ]),
+            ...(source ? [source] : []),
+          ])).digest('hex') : null;
+          const result = await run(async (db) => {
+            if (submission) {
+              // Wait for any concurrent copy before looking up the committed submission.
+              await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 61))', [
+                `${actor.id}:${submission}`,
+              ]);
+              const { rows: [previous] } = await db.query('SELECT * FROM app.find_feedback_submission($1)', [submission]);
+              if (previous) {
+                if (previous.fingerprint !== fingerprint) throw fail(409, 'FEEDBACK_SUBMISSION_CONFLICT');
+                return { id: previous.id, status: 200 };
+              }
+            }
+            const { venueName, stallName } = await feedbackLocationNames(db, venue, stall);
+            const id = randomUUID();
+            await db.query(
+              `INSERT INTO app.feedback(id,user_id,category,location,body,
+               venue_id,stall_id,venue_name,stall_name,submission_id,submission_fingerprint,source)
+               VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+              [id, actor.id, category, location, body, venue, stall, venueName, stallName, submission, fingerprint, source],
+            );
+            for (const [index, { name, contentType, contents }] of attachments.entries()) {
+              await db.query(
+                `INSERT INTO app.feedback_attachments(id,feedback_id,user_id,position,name,content_type,contents)
+                 VALUES($1,$2,$3,$4,$5,$6,$7)`,
+                [randomUUID(), id, actor.id, index + 1, name, contentType, contents],
+              );
+            }
+            return { id, status: 201 };
+          });
+          return json({ id: result.id }, result.status);
+        } finally {
+          if (hasForm) uploading--;
+        }
+      }
+      if (collection === 'admin' && key === 'feedback') {
+        if (sub === undefined && method === 'GET') {
+          const filters = feedbackFilters(url.searchParams);
+          const { rows } = await run((db) => db.query(
+            `SELECT f.id,f.category,f.location,f.body,f.status,f.source,f.created_at AS "createdAt",
+               f.processed_at AS "processedAt",f.created_at::text AS cursor,
+               f.venue_id AS "venueId",f.stall_id AS "stallId",
+               f.venue_name AS "venueName",f.stall_name AS "stallName",
+               coalesce((SELECT json_agg(json_build_object('id',a.id,'name',a.name,
+                 'contentType',a.content_type,'bytes',a.bytes) ORDER BY a.position)
+                 FROM app.feedback_attachments a WHERE a.feedback_id=f.id),'[]'::json) AS attachments
+             FROM app.feedback f WHERE ${feedbackFilterSql}
+               AND ($7::timestamptz IS NULL OR (f.created_at,f.id)<($7::timestamptz,$8::uuid))
+             ORDER BY f.created_at DESC,f.id DESC LIMIT $9`,
+            [...filters, ...paging(url)],
+          ));
+          return json(page(rows));
+        }
+        if (sub === 'options' && extra === undefined && method === 'GET') {
+          return json(await run(feedbackOptions));
+        }
+        if (sub === 'export' && extra === undefined && method === 'GET') {
+          const filters = feedbackFilters(url.searchParams);
+          const csv = await run((db) => feedbackCsv(db, filters));
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': 'attachment; filename="feedback.csv"',
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+          });
+          return res.end(csv);
+        }
+        if (extra === 'attachments' && uuid.test(sub ?? '') && uuid.test(tail ?? '') && method === 'GET') {
+          const { rows: [attachment] } = await run((db) => db.query(
+            'SELECT name,contents FROM app.feedback_attachments WHERE feedback_id=$1 AND id=$2',
+            [sub, tail],
+          ));
+          if (!attachment) throw fail(404, 'NOT_FOUND');
+          const filename = encodeURIComponent(attachment.name).replace(/['()*]/g, (char) =>
+            `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+          );
+          res.writeHead(200, {
+            'Content-Type': 'application/octet-stream',
+            'Content-Length': attachment.contents.length,
+            'Content-Disposition': `attachment; filename*=UTF-8''${filename}`,
+            'Cache-Control': 'private, no-store',
+            'X-Content-Type-Options': 'nosniff',
+          });
+          return res.end(attachment.contents);
+        }
+        if (uuid.test(sub ?? '') && extra === undefined && method === 'PATCH') {
+          const input = await readJson(req);
+          if (input.status !== 'processed') throw fail(400, 'INVALID_FEEDBACK_STATUS');
+          const { rows: [feedback] } = await run((db) => db.query(
+            `UPDATE app.feedback SET status='processed',processed_at=coalesce(processed_at,now())
+             WHERE id=$1 RETURNING id,status,processed_at AS "processedAt"`,
+            [sub],
+          ));
+          if (!feedback) throw fail(404, 'NOT_FOUND');
+          return json(feedback);
+        }
+      }
       if (collection === 'admin' && key === 'overview' && sub === undefined && method === 'GET') {
         return json(await run(async (db) => {
           const { rows: [row] } = await db.query('SELECT app.admin_overview() AS overview,app.admin_activity_week() AS trend');

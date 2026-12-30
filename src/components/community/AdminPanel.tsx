@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { adminCommentImageUrl, request, type Content, type Page } from '../../services/community';
 import { UiIcon } from '../UiIcon';
+import { AdminFeedback } from './AdminFeedback';
 import { openImageLightbox } from './ImageLightbox';
 import { ModerationActions } from './ModerationActions';
 import { UserAvatar } from './UserAvatar';
@@ -927,6 +928,7 @@ const tabs = {
   overview: '运营概览',
   windows: '窗口编辑',
   comments: '评论管理',
+  feedback: '反馈管理',
   activity: '用户行为',
 } as const;
 export type AdminTab = keyof typeof tabs;
@@ -1275,6 +1277,8 @@ export function AdminPanel({
               onOpenStall(stall, comment);
             }}
           />
+        ) : tab === 'feedback' ? (
+          <AdminFeedback writes={writes} onBusy={setBusy} />
         ) : (
           <section className="xhs-admin-windows" aria-label="窗口编辑">
             <div className="xhs-admin-filters">

@@ -10,7 +10,7 @@ const allowed = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const maxPixels = 16_000_000;
 const storedImage = /^(?:user|avatar|official-upload)\/[a-f0-9-]{36}\.webp$/;
 
-function format(bytes) {
+export function photoFormat(bytes) {
   if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'jpeg';
   if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'png';
   if (bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP')
@@ -51,7 +51,7 @@ export function createPhotoStorage(directory) {
       processing++;
       try {
         const input = Buffer.from(await photo.arrayBuffer());
-        const kind = format(input);
+        const kind = photoFormat(input);
         if (!kind || `image/${kind}` !== contentType) throw fail(415, 'UNSUPPORTED_IMAGE');
         let converted;
         try {
@@ -111,7 +111,7 @@ export function createPhotoStorage(directory) {
       processing++;
       try {
         const input = Buffer.from(await photo.arrayBuffer());
-        const kind = format(input);
+        const kind = photoFormat(input);
         if (!kind || `image/${kind}` !== contentType) throw fail(415, 'UNSUPPORTED_IMAGE');
         let converted;
         try {

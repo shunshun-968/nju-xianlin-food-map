@@ -28,6 +28,22 @@ DO $$ BEGIN
     IF to_regclass('app.comment_likes') IS NOT NULL THEN
       GRANT SELECT,INSERT,DELETE ON app.comment_likes TO foodmap_interaction;
     END IF;
+    IF to_regclass('app.feedback') IS NOT NULL THEN
+      GRANT SELECT,INSERT(id,user_id,category,location,body),UPDATE(status,processed_at)
+        ON app.feedback TO foodmap_interaction;
+    END IF;
+    IF to_regclass('app.feedback_attachments') IS NOT NULL THEN
+      GRANT SELECT,INSERT(id,feedback_id,user_id,position,name,content_type,contents)
+        ON app.feedback_attachments TO foodmap_interaction;
+    END IF;
+    IF to_regprocedure('app.find_feedback_submission(uuid)') IS NOT NULL THEN
+      GRANT INSERT(venue_id,stall_id,venue_name,stall_name,submission_id,submission_fingerprint)
+        ON app.feedback TO foodmap_interaction;
+      GRANT EXECUTE ON FUNCTION app.find_feedback_submission(uuid) TO foodmap_interaction;
+    END IF;
+    IF EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='app' AND table_name='feedback' AND column_name='source') THEN
+      GRANT INSERT(source) ON app.feedback TO foodmap_interaction;
+    END IF;
     GRANT SELECT,INSERT,DELETE ON app.media TO foodmap_interaction;
     REVOKE UPDATE ON app.media FROM foodmap_interaction;
     REVOKE ALL ON app.reports FROM foodmap_interaction;

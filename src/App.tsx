@@ -25,13 +25,21 @@ import { getIndoorCanteen, getIndoorWindow } from './data/indoor-canteens';
 import type { Catalog, MapTheme, View } from './domain';
 import { AccountPanel, useAccount, type AccountView } from './components/community/AccountPanel';
 import { DetailSheetHandle } from './components/community/DetailSheetHandle';
+import { FeedbackDialog } from './components/community/FeedbackDialog';
+import type { FeedbackDraft, FeedbackEntry } from './components/community/feedback';
+import {
+  clearFeedbackLoginDraft,
+  hasFeedbackLoginDraft,
+  readFeedbackLoginDraft,
+  saveFeedbackLoginDraft,
+} from './components/community/feedback-login-draft';
 import { ImageLightboxHost } from './components/community/ImageLightbox';
 import { prepareCommentDraft } from './components/community/photo-draft';
 import { WindowProfile } from './components/community/WindowProfile';
 import { SearchResultCard } from './components/SearchResultCard';
 import { searchFoodCatalog } from './lib/food-search';
 import type { AdminTab } from './components/community/AdminPanel';
-import { communityAvailable, sendPresence } from './services/community';
+import { communityAvailable, sendPresence, startLogin } from './services/community';
 import './community.css';
 
 function readVisitorId(): string {
@@ -54,6 +62,10 @@ function readVisitorId(): string {
 const MapScene = lazy(() => import('./components/MapScene').then((module) => ({ default: module.MapScene })));
 const AdminPanel = lazy(() => import('./components/community/AdminPanel').then((module) => ({ default: module.AdminPanel })));
 const AboutLetter = lazy(() => import('./components/AboutLetter').then((module) => ({ default: module.AboutLetter })));
+
+function feedbackDraftKey(entry: FeedbackEntry) {
+  return `${entry.source}:${entry.venueId ?? ''}:${entry.stallId ?? ''}`;
+}
 const StallCommunity = lazy(() => import('./components/community/StallCommunity').then((module) => ({ default: module.StallCommunity })));
 
 export default function App({ initialLoginError = '' }: { initialLoginError?: string }) {
@@ -62,10 +74,47 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
     [error, setError] = useState('');
   const { account, error: sessionError, loading: sessionLoading, reload: reloadAccount, logout,
     notice: sessionNotice, dismissNotice } = useAccount();
+  const [restoringFeedback, setRestoringFeedback] = useState(() => communityAvailable() && hasFeedbackLoginDraft());
   const [accountView, setAccountView] = useState<AccountView | null>(() =>
-    initialLoginError ? (window.location.hash === '#community' ? 'login' : 'account') : null,
+    initialLoginError && !restoringFeedback ? (window.location.hash === '#community' ? 'login' : 'account') : null,
   );
   const [loginError, setLoginError] = useState(initialLoginError);
+  const [feedbackEntry, setFeedbackEntry] = useState<FeedbackEntry | null>(() =>
+    restoringFeedback ? { source: 'home' } : null,
+  );
+  const [feedbackDraft, setFeedbackDraft] = useState<FeedbackDraft | null>(null);
+  const [feedbackDraftError, setFeedbackDraftError] = useState('');
+  const feedbackDrafts = useRef(new Map<string, FeedbackDraft>());
+  useEffect(() => {
+    if (!restoringFeedback) return;
+    let active = true;
+    void readFeedbackLoginDraft().then(({ draft, error }) => {
+      if (!active) return;
+      setFeedbackDraft(draft);
+      setFeedbackDraftError(error);
+      if (draft) setFeedbackEntry((entry) => entry && draft.entry);
+      setRestoringFeedback(false);
+    });
+    return () => { active = false; };
+  }, [restoringFeedback]);
+
+  function openFeedback(entry: FeedbackEntry) {
+    const draft = entry.source === 'home'
+      ? [...feedbackDrafts.current.values()].at(-1) ?? null
+      : feedbackDrafts.current.get(feedbackDraftKey(entry)) ?? null;
+    setFeedbackDraft(draft);
+    setFeedbackDraftError('');
+    setFeedbackEntry(draft?.entry ?? entry);
+  }
+
+  function closeFeedback(draft: FeedbackDraft | null) {
+    if (feedbackEntry) feedbackDrafts.current.delete(feedbackDraftKey(feedbackEntry));
+    if (draft) feedbackDrafts.current.set(feedbackDraftKey(draft.entry), draft);
+    clearFeedbackLoginDraft();
+    setRestoringFeedback(false);
+    setFeedbackEntry(null);
+    setLoginError('');
+  }
   const [favoriteEpoch, setFavoriteEpoch] = useState(0);
   const refreshFavorites = () => setFavoriteEpoch((n) => n + 1);
   const [contentEpoch, setContentEpoch] = useState(0);
@@ -393,6 +442,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
   const floor = data?.floors.find((f) => view.level === 'floor' && f.id === view.floorId);
   const floorStalls = data?.stalls.filter((s) => s.floorId === floor?.id);
   const stall = data?.stalls.find((s) => s.id === stallId);
+  const feedbackStallVenue = stall && data?.floors.find((row) => row.id === stall.floorId)?.venueId;
   const indoorCanteen = getIndoorCanteen(floor?.id);
   const isModeledFloor = !!indoorCanteen;
   const isEighthFloor = indoorCanteen?.style === 'eighth';
@@ -552,6 +602,18 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           >
             关于食光 <UiIcon name="arrow-up-right" size={15} />
           </button>
+          {communityEnabled && (
+            <button
+              type="button"
+              className="nav-feedback"
+              aria-label="意见反馈"
+              aria-haspopup="dialog"
+              title="意见反馈"
+              onClick={() => openFeedback({ source: 'home' })}
+            >
+              <UiIcon name="message" size={16} /> 意见反馈
+            </button>
+          )}
         </nav>
         <ThemeToggle theme={interfaceTheme} onChange={setInterfaceTheme} />
         <div className="header-location">
@@ -575,10 +637,15 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
             if (stallId) setShowCommunity(accountView === 'login' || activeDetailTab === 'community');
           }}
           reloadAccount={reloadAccount}
-          logoutAccount={logout}
+          logoutAccount={async () => {
+            await logout();
+            feedbackDrafts.current.clear();
+            clearFeedbackLoginDraft();
+          }}
           favoriteEpoch={favoriteEpoch}
           reloadFavorites={refreshFavorites}
           onOpenAdmin={() => setAdminView({ stallId: null })}
+          onFeedback={communityEnabled ? () => openFeedback({ source: 'account' }) : undefined}
           onContentChange={() => setContentEpoch((n) => n + 1)}
           stallName={(id) => data?.stalls.find((row) => row.id === id)?.name}
           openFavorite={(row) => { if (row.venueId && row.floorId) openStall(row.venueId, row.floorId, row.id); }}
@@ -593,6 +660,30 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           }}
         />
       </header>
+      {feedbackEntry && (
+        <FeedbackDialog
+          key={restoringFeedback ? 'restoring-feedback' : feedbackDraftKey(feedbackEntry)}
+          catalog={data}
+          entry={feedbackEntry}
+          initialDraft={feedbackDraft}
+          draftLoading={restoringFeedback}
+          draftError={feedbackDraftError}
+          signedIn={!!account.user}
+          sessionLoading={sessionLoading}
+          writes={account.writes}
+          loginAvailable={account.loginAvailable}
+          loginError={loginError}
+          onClose={closeFeedback}
+          onLogin={async (draft) => {
+            await saveFeedbackLoginDraft(draft);
+            await startLogin();
+          }}
+          onSubmitted={() => {
+            feedbackDrafts.current.delete(feedbackDraftKey(feedbackEntry));
+            clearFeedbackLoginDraft();
+          }}
+        />
+      )}
       {adminView && account.user?.role === 'admin' && (
         <Suspense fallback={<aside className="account-session-notice" role="status">加载管理后台…</aside>}>
           <AdminPanel
@@ -826,6 +917,12 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                   <UiIcon name="arrow-left" size={17} />{' '}
                   {view.level === 'floor' ? '返回建筑' : '返回校园地图'}
                 </button>
+                {communityEnabled && venue && (
+                  <button type="button" className="feedback-context-entry" aria-haspopup="dialog"
+                    onClick={() => openFeedback({ source: 'venue', venueId: venue.id })}>
+                    <UiIcon name="message" size={15} /> 反馈此餐饮地点
+                  </button>
+                )}
                 {isNinanHut ? (
                   <div className="venue-description cart-description">
                     <span className="tiny-tag">呢喃小屋 · 四五六食堂东侧</span>
@@ -1216,6 +1313,18 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
                 onScroll={communityEnabled || detailDocked ? handleDetailBodyScroll : undefined}
               >
               <div id="window-profile-section">
+                {communityEnabled && feedbackStallVenue && (
+                  <div className="feedback-context-actions">
+                    <button type="button" className="feedback-context-entry" aria-haspopup="dialog"
+                      onClick={() => openFeedback({ source: 'stall', venueId: feedbackStallVenue, stallId: stall.id })}>
+                      <UiIcon name="message" size={15} /> 反馈此窗口
+                    </button>
+                    <button type="button" className="feedback-context-entry" aria-haspopup="dialog"
+                      onClick={() => openFeedback({ source: 'menu', venueId: feedbackStallVenue, stallId: stall.id })}>
+                      菜单纠错
+                    </button>
+                  </div>
+                )}
                 <WindowProfile
                   key={stall.id}
                   stall={stall}
@@ -1277,6 +1386,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           <AboutLetter
             dialogRef={setAboutDialog}
             onClose={() => setShowInfo(false)}
+            onFeedback={communityEnabled ? () => openFeedback({ source: 'about' }) : undefined}
             night={interfaceTheme === 'night'}
           />
         </Suspense>
@@ -1287,6 +1397,7 @@ export default function App({ initialLoginError = '' }: { initialLoginError?: st
           !sessionLoading &&
           !account.user &&
           !accountView &&
+          !feedbackEntry &&
           !showInfo &&
           !adminView &&
           !(detailDocked && (detailExpanded || detailCoversHeader || writingComment))
